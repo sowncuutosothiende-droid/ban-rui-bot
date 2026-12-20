@@ -66,10 +66,35 @@ Từ vòng 2, mỗi vòng có 40% xảy ra một sự kiện: 🌕 **Trăng máu
 - **Xu 🪙**: ngồi vào bàn +10, thắng +50 (+15 mỗi đối thủ thêm), thắng còn nguyên máu +25,
   thắng khi chỉ còn 1 ❤ +25, chuỗi thắng +10/trận (tối đa +50), vô địch giải đấu +200.
   Điểm danh mỗi ngày +100 (liên tiếp mỗi ngày +20, tối đa 7 ngày). Đầu hàng không có thưởng.
-- **Danh hiệu**: 15 danh hiệu chia 4 cấp Đồng / Bạc / Vàng / Huyết. 12 cái mở khoá bằng thành tích
+- **Danh hiệu**: 18 danh hiệu chia 4 cấp Đồng / Bạc / Vàng / Huyết. 15 cái mở khoá bằng thành tích
   (thắng 5 trận liền, thắng Nhà Cái Ác mộng, vô địch giải...), 3 cái mua ở cửa hàng.
   Danh hiệu đang đeo hiện cạnh tên bạn trên bàn chơi. Mở khoá thì có GIF *"DANH HIỆU MỚI"*.
 - Bảng xếp hạng theo số trận thắng hoặc theo xu.
+
+## Cược xu giữa người chơi
+Tạo phòng PvP / nhiều người / giải đấu kèm mức cược: `/br create ... cuoc:200` hoặc `tbr tao pvp 4 200xu`.
+Ai vào bàn phải đủ xu; lúc bắt đầu, xu của mọi người được giữ vào **hũ** (hiện trên bàn chơi).
+Người thắng (hoặc nhà vô địch giải đấu) ăn cả hũ, Nhà Cái thu 5% phí bàn. Đầu hàng hay bị xử thua thì mất phần cược.
+Ván bị lỗi giữa chừng thì xu được trả lại. Chế độ solo không cược được.
+
+## Mini game
+Lệnh `/mg ...` hoặc `tbr ...`. Cược 10–5000 xu, gõ số, `1k`, `nua` (nửa ví) hoặc `tat` (tất tay).
+Mỗi trò có GIF hồi hộp riêng, kết quả chỉ hiện khi GIF chạy xong.
+
+| Trò | Lệnh `tbr` | Cách chơi | Trả về kỳ vọng |
+|---|---|---|---|
+| 🟥 Đỏ hay Đen | `lat do 100` | Đoán màu lá bài, trúng x1.9 | 95% |
+| 🎲 Tài Xỉu | `tx tai 100` | 3 xúc xắc trong bát: Tài/Xỉu x2, Bão x30 | 97% / 83% |
+| 📈 Cao Thấp | `ct 100` | Đoán lá kế cao hay thấp, nhân dồn tới 10 bước, chốt lúc nào tuỳ bạn | 96% |
+| 💣 Bãi Bài Đỏ | `dm 100 3` | 20 lá úp giấu 1–10 lá ĐỎ: lật lá ĐEN để nhân xu, dính ĐỎ mất hết | 97% |
+| 🎡 Vòng Quay | `quay 100` | Bánh xe 16 ô, cao nhất x5 | 97% |
+| 🧰 Ba Cái Rương | `ruong 100` | Chọn 1 trong 3: x2.4 / x0.5 / trống | 97% |
+| ⚔️ Thách Đấu | `td @người 100` | Hai người đấu tổng 2 xúc xắc, ai cao hơn ăn cả (phí 5%) | — |
+
+![mini game](docs/preview_minigames.png)
+
+`tbr mg` xem danh sách. Danh hiệu mới: **Con Nghiện Lá Bài** (100 lượt mini game), **Thần Bài** (lãi 3000 xu),
+**Kẻ Tất Tay** (ăn hũ từ 1000 xu). Xu chỉ là xu ảo trong game, không quy đổi ra tiền thật.
 
 ## Nhạc nền
 Bật âm thanh khi tạo phòng (`am_thanh: True` hoặc `tbr tao ... on`) lúc bạn đang ở kênh voice:
@@ -197,6 +222,9 @@ game/progress.py    xu, danh hiệu, cửa hàng
 render/art.py       vẽ emoji, lá bài, bàn chơi, mọi GIF
 render/sfx.py       tổng hợp âm thanh .wav
 render/music.py     soạn 4 bản nhạc nền bằng numpy
+render/minigame_art.py  GIF mini game (bát Tài Xỉu, vòng quay, rương, Cao Thấp, thách đấu)
+game/minigames.py   luật + tỉ lệ trả thưởng các mini game
+bot/minigames.py    lệnh /mg và nút bấm mini game
 bot/voice.py        trộn nhạc nền + hiệu ứng phát trong kênh voice
 bot/session.py      một ván đang chạy: hoạt cảnh, nút bấm, hẹn giờ, lượt AI
 bot/cog.py          lệnh /br, phòng chờ, giải đấu, thống kê

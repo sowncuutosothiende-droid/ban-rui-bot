@@ -50,6 +50,7 @@ class GameSession:
         on_end: Callable[[Player | None], Awaitable[None]] | None = None,
         subtitle: str = "",
         difficulty: str = "thuong",
+        stakes: dict[int, int] | None = None,
     ) -> None:
         self.cog = cog
         self.channel = channel
@@ -60,6 +61,7 @@ class GameSession:
         self.subtitle = subtitle
         self.rng = random.Random()
         self.difficulty = difficulty if difficulty in DIFFICULTY else "thuong"
+        self.stakes = dict(stakes or {})  # xu cược đang giữ: uid -> số xu
         self.tiers: dict[int, str] = {}
         # Nhà Cái nhớ mặt người chơi: ai hay thắng nó thì nó nghiêm túc hơn
         self.alert = 0
@@ -177,6 +179,8 @@ class GameSession:
             state.append(f"{self.E('br_invert')} lá kế tiếp bị đảo chiều")
         if g.event:
             state.append(f"**{ROUND_EVENTS[g.event][0]}**")
+        if self.stakes:
+            state.append(f"💰 hũ **{sum(self.stakes.values())}** xu")
         e.add_field(name="Mặt bàn", value=" · ".join(state), inline=False)
         hist = "\n".join(g.history[-5:]) or "—"
         e.add_field(name="📜 Diễn biến", value=hist[-1024:], inline=False)
@@ -586,6 +590,12 @@ class GameSession:
             crown = self.E("br_crown") if p is w else (self.E("br_skull") if not p.alive else "")
             summary.append(f"{crown} **{p.name}** — gây {p.reds_dealt} 🟥 · trúng {p.reds_taken} 🟥 · dùng {p.items_used} 🎒")
         desc = f"{self.banner}\n\n## {title}\n" + "\n".join(summary)
+        if self.stakes:
+            from .cog import settle_pot
+            pot_line = settle_pot(self.cog, self.stakes, w.id if w and not w.is_ai else None, w.name if w else "")
+            self.stakes = {}
+            if pot_line:
+                desc += f"\n\n💰 **Hũ cược**\n{pot_line}"
         await self.show(desc, discord.File(io.BytesIO(data), filename="end.gif"), color=0xD4A017 if w and not dealer_won else COLOR)
         try:
             await self.give_rewards(w)

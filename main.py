@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT))
 from bot.backup import DiscordBackup  # noqa: E402
 from bot.cog import TableCog  # noqa: E402
 from bot.emojis import EmojiBank, resync  # noqa: E402
+from bot.minigames import MiniCog  # noqa: E402
 from bot.prefix import PrefixCog  # noqa: E402
 from storage.stats import StatsDB  # noqa: E402
 
@@ -60,7 +61,9 @@ class BanRuiBot(commands.Bot):
         await self.setup_backup()
         table = TableCog(self, self.emoji_bank, self.stats, self.backup)
         await self.add_cog(table)
-        await self.add_cog(PrefixCog(self, table, self.prefix or "@bot "))
+        mini = MiniCog(self, table)
+        await self.add_cog(mini)
+        await self.add_cog(PrefixCog(self, table, self.prefix or "@bot ", mini))
         guild_id = os.getenv("GUILD_ID")
         if guild_id:  # đồng bộ ngay lập tức cho 1 server để test
             g = discord.Object(int(guild_id))
