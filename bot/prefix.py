@@ -169,12 +169,58 @@ class PrefixCog(commands.Cog, name="BànRủiPrefix"):
             f"`{p}br join` (`vao`) · `{p}br leave` (`roi`) · `{p}br start` (`batdau`)\n"
             f"`{p}br inventory` (`do`, `inv`) · `{p}br status` (`st`) · `{p}br surrender` (`dauhang`, `ff`)\n"
             f"`{p}br stats [@người]` (`tk`) · `{p}br help` (`luat`) · `{p}br backupdb <backup|list|restore> [id]`\n"
+            f"Hướng dẫn đầy đủ: `{p}help`\n"
             f"Ví dụ: `{p}br tao solo` · `{p}br create pvp 5` · `{p}br tao giai 3 on`"
         )
 
+    def help_embed(self) -> tuple[discord.Embed, discord.File]:
+        p = self.prefix
+        E = self.table.emojis
+        e = discord.Embed(
+            title="🩸 BÀN RỦI — Hướng dẫn",
+            color=0x9B0E16,
+            description=(
+                f"Xấp bài úp gồm {E('br_red')} **ĐỎ** (mất 1 ❤) và {E('br_black')} **ĐEN** (lá trống). "
+                "Tới lượt, lật lá trên cùng về **mình** hoặc **đối thủ**. "
+                "Lật về mình mà ra ĐEN thì **được đi tiếp**. Người còn ❤ cuối cùng thắng.\n"
+                f"Gõ `{p}br luat` để xem luật đầy đủ. Mọi lệnh đều gõ được bằng `/br` như nhau."
+            ),
+        )
+        e.add_field(name="🪑 Vào bàn", inline=False, value=(
+            f"`{p}br tao pvp [máu]` — đấu 1-1\n"
+            f"`{p}br tao multi [máu]` — 2–4 người\n"
+            f"`{p}br tao solo [máu]` — đấu với Nhà Cái\n"
+            f"`{p}br tao giai [máu]` — giải đấu 2–8 người\n"
+            f"Thêm `on` để bot vào voice phát âm thanh · máu 2–6\n"
+            f"`{p}br vao` · `{p}br roi` · `{p}br batdau` (chủ phòng)"))
+        e.add_field(name="🎴 Trong ván", inline=False, value=(
+            "Bấm nút **Lật cho mình** / **Lật cho đối thủ** / **Vật phẩm** dưới bàn chơi\n"
+            f"`{p}br do` — kho đồ (chỉ mình bạn thấy)\n"
+            f"`{p}br st` — trạng thái bàn\n"
+            f"`{p}br ff` — đầu hàng"))
+        e.add_field(name="📊 Khác", inline=False, value=(
+            f"`{p}br tk [@người]` — thống kê + bảng xếp hạng\n"
+            f"`{p}br backup <luu|ds|khoiphuc>` — sao lưu dữ liệu (admin)\n"
+            f"`{p}help` — bảng này"))
+        from game.engine import ITEM_INFO
+        e.add_field(name="🎒 Vật phẩm", inline=False, value="\n".join(
+            f"{E(f'br_{k.value}')} **{name}** — {desc}" for k, (_, name, desc) in ITEM_INFO.items()))
+        e.set_thumbnail(url="attachment://dealer.png")
+        e.set_footer(text="Bí danh: tao=create · vao=join · roi=leave · batdau=start · do=inventory · st=status · ff=surrender · tk=stats")
+        return e, self.table.emoji_file("br_dealer", "dealer.png")
+
+    async def send_help(self, ctx: commands.Context) -> None:
+        e, f = self.help_embed()
+        await ctx.reply(embed=e, file=f, mention_author=False)
+
+    @commands.command(name="help", aliases=["huongdan", "hd"])
+    async def help_top(self, ctx: commands.Context) -> None:
+        """thelp — bảng hướng dẫn."""
+        await self.send_help(ctx)
+
     @commands.group(name="br", invoke_without_command=True, case_insensitive=True)
     async def br(self, ctx: commands.Context) -> None:
-        await ctx.reply(self.usage(), mention_author=False)
+        await self.send_help(ctx)
 
     @br.command(name="create", aliases=["tao", "tạo", "new"])
     async def create(self, ctx: commands.Context, che_do: str = "", *opts: str) -> None:

@@ -90,10 +90,17 @@ def run(coro):
     asyncio.run(wrap())
 
 
-def test_usage_shows_tbr(env):
+def test_thelp_and_bare_tbr_show_help(env):
     ch, table, pc = env
-    run(pc.br.callback(pc, Ctx(ch, User(1, "A"))))
-    assert "tbr create" in ch.sent[-1].kw["content"] and "tbr tao solo" in ch.sent[-1].kw["content"]
+    for cb in (pc.help_top.callback, pc.br.callback):
+        run(cb(pc, Ctx(ch, User(1, "A"))))
+        e = ch.sent[-1].kw["embed"]
+        text = e.description + "".join(f.value for f in e.fields)
+        assert "tbr tao solo" in text and "thelp" in text and "Kính soi" in text
+        assert ch.sent[-1].kw["file"].filename == "dealer.png"
+        assert len(e) <= 6000 and all(len(f.value) <= 1024 for f in e.fields)
+    assert pc.get_commands()  # thelp là lệnh cấp cao nhất
+    assert {c.name for c in pc.get_commands()} == {"help", "br"}
 
 
 def test_create_join_start_pvp(env):

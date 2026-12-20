@@ -89,7 +89,7 @@ python main.py --resync-emojis        # upload lại emoji lên Discord
 Có hai cách gõ, kết quả như nhau:
 - **Lệnh gạch chéo**: `/br create ...`
 - **Lệnh tiền tố `tbr`**: `tbr create pvp 5`, `tbr tao solo`, `tbr vao`, `tbr batdau`, `tbr do`, `tbr ff`...
-  Gõ `tbr` để xem hướng dẫn. Nhận cả `Tbr`, `TBR` và `t br`. Nhắc tên bot (`@BànRủi br ...`) cũng được.
+  Gõ `thelp` (hoặc `tbr`) để xem bảng hướng dẫn. Nhận cả `Tbr`, `TBR` và `t br`. Nhắc tên bot (`@BànRủi br ...`) cũng được.
 
 Đổi tiền tố bằng `PREFIX=` trong `.env`, để trống thì chỉ còn `/br`. Muốn dùng tiền tố phải bật
 **Message Content Intent**: Developer Portal → Bot → Privileged Gateway Intents.
