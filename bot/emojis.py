@@ -15,7 +15,8 @@ FALLBACK = {
     "br_red": "🟥", "br_black": "⬛", "br_back": "🎴", "br_hp": "❤️", "br_hp_empty": "🖤",
     "br_lens": "🔍", "br_pill": "💊", "br_radar": "📻", "br_mystery": "🃏", "br_hourglass": "⏳",
     "br_dealer": "🎩", "br_skull": "💀", "br_crown": "👑", "br_chain": "⛓️", "br_x2": "✖️",
-    "br_invert": "🔄",
+    "br_invert": "🔄", "br_mirror": "🪞", "br_amulet": "🧿", "br_candle": "🕯️", "br_pact": "🩸", "br_dice": "🎲",
+    "br_coin": "🪙", "br_tier_bronze": "🥉", "br_tier_silver": "🥈", "br_tier_gold": "🥇", "br_tier_blood": "🩸",
 }
 
 

@@ -2,22 +2,26 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import logging
 import random
+import re
 from dataclasses import dataclass, field
 
 import discord
 from discord import app_commands
 from discord.ext import commands
 
-from game.dealer import DEALER_ID, DEALER_NAME, line
-from game.engine import ITEM_INFO, Player
+from game import progress
+from game.dealer import DEALER_ID, DEALER_NAME, DIFFICULTY, line
+from game.engine import ITEM_INFO, MYSTERY_TEXT, ROUND_EVENTS, Player
+from render import music
 from game.tournament import Tournament
 from storage.stats import StatsDB
 
 from .backup import BackupError, BackupInfo, DiscordBackup
 from .emojis import EmojiBank
-from .session import COLOR, COLOR_DARK, GameSession, send_inventory
+from .session import AFK_LIMIT, COLOR, COLOR_DARK, HURRY_AFTER, TURN_SECONDS, GameSession, send_inventory
 from .voice import VoiceFx
 
 log = logging.getLogger("banrui.cog")
@@ -40,6 +44,7 @@ class Lobby:
     hp: int
     sound: bool
     players: list[discord.abc.User] = field(default_factory=list)
+    difficulty: str = "thuong"
     message: discord.Message | None = None
     expire_task: asyncio.Task | None = None
 
@@ -100,8 +105,14 @@ class TournamentRun:
             await self.voice.close()
         e = self.bracket_embed("GIẢI ĐẤU KẾT THÚC")
         if champ:
-            self.cog.stats.record_tournament(champ[0], champ[1])
-            e.add_field(name="Nhà vô địch", value=f"{self.cog.emojis('br_crown')} <@{champ[0]}> — người duy nhất Nhà Cái phải cúi chào.")
+            stats = self.cog.stats
+            stats.record_tournament(champ[0], champ[1], coins=progress.TOURNAMENT_PRIZE)
+            got = stats.grant_title(champ[0], champ[1], "vo_dich")
+            prize = f"{self.cog.emojis('br_coin')} +{progress.TOURNAMENT_PRIZE} xu"
+            if got:
+                t = progress.TITLES["vo_dich"]
+                prize += f" · {self.cog.emojis(progress.TIERS[t.tier][1])} danh hiệu **{t.name}**"
+            e.add_field(name="Nhà vô địch", value=f"{self.cog.emojis('br_crown')} <@{champ[0]}> — người duy nhất Nhà Cái phải cúi chào.\n{prize}")
         else:
             e.add_field(name="Nhà vô địch", value="Không ai. Bàn thắng tất cả.")
         await self.channel.send(embed=e, file=self.cog.emoji_file("br_crown", "crown.png"))
@@ -200,7 +211,9 @@ class TableCog(commands.Cog):
             title="🩸 BÀN RỦI — Phòng chờ",
             description=(f"{self.emojis('br_dealer')} *“{line('greet')}”*\n\n"
                          f"**Chế độ:** {name}\n**Sinh lực:** {self.emojis('br_hp') * lobby.hp}\n"
-                         f"**Âm thanh voice:** {'bật 🔊' if lobby.sound else 'tắt'}\n\n"
+                         + (f"**Độ khó Nhà Cái:** {DIFFICULTY[lobby.difficulty][0]} — {DIFFICULTY[lobby.difficulty][1]}\n"
+                            if lobby.mode == "solo" else "")
+                         + f"**Âm thanh voice:** {'bật 🔊' if lobby.sound else 'tắt'}\n\n"
                          f"**Ghế ({len(lobby.players)}/{hi}):**\n{seats or '—'}"),
             color=COLOR,
         )
@@ -279,7 +292,8 @@ class TableCog(commands.Cog):
         if lobby.mode == "solo":
             players.append(Player(DEALER_ID, DEALER_NAME, lobby.hp, is_ai=True))
         random.shuffle(players)
-        s = GameSession(self, channel, players, members, mode=lobby.mode, voice=voice)  # type: ignore[arg-type]
+        s = GameSession(self, channel, players, members, mode=lobby.mode, voice=voice,  # type: ignore[arg-type]
+                        difficulty=lobby.difficulty)
         self.sessions[lobby.channel_id] = s
         asyncio.create_task(self._safe(s.start(), lobby.channel_id))
         return None
@@ -297,10 +311,13 @@ class TableCog(commands.Cog):
 
     # ------------------------------------------------------------ commands
     @br.command(name="create", description="Tạo phòng chơi mới trong kênh này")
-    @app_commands.describe(che_do="Chế độ chơi", mau="Số sinh lực mỗi người (2–6)", am_thanh="Bot vào kênh voice của bạn để phát hiệu ứng âm thanh")
-    @app_commands.choices(che_do=[app_commands.Choice(name=v[3], value=k) for k, v in MODES.items()])
+    @app_commands.describe(che_do="Chế độ chơi", mau="Số sinh lực mỗi người (2–6)",
+                           am_thanh="Bot vào kênh voice của bạn để phát nhạc nền + hiệu ứng",
+                           do_kho="Độ khó Nhà Cái (chỉ chế độ solo) — khó hơn thưởng nhiều xu hơn")
+    @app_commands.choices(che_do=[app_commands.Choice(name=v[3], value=k) for k, v in MODES.items()],
+                          do_kho=[app_commands.Choice(name=f"{v[0]} (xu x{v[2]:g})", value=k) for k, v in DIFFICULTY.items()])
     async def create(self, it: discord.Interaction, che_do: app_commands.Choice[str], mau: app_commands.Range[int, 2, 6] | None = None,
-                     am_thanh: bool = False) -> None:
+                     am_thanh: bool = False, do_kho: app_commands.Choice[str] | None = None) -> None:
         if it.channel_id is None:
             return
         err = self.busy_here(it.channel_id)
@@ -308,10 +325,12 @@ class TableCog(commands.Cog):
             await it.response.send_message(err, ephemeral=True)
             return
         mode = che_do.value
-        lobby = Lobby(it.channel_id, it.user, mode, mau or MODES[mode][2], am_thanh, [it.user])
+        lobby = Lobby(it.channel_id, it.user, mode, mau or MODES[mode][2], am_thanh, [it.user],
+                      difficulty=do_kho.value if do_kho else "thuong")
         self.lobbies[it.channel_id] = lobby
         if mode == "solo":
-            await it.response.send_message(f"{self.emojis('br_dealer')} *Nhà Cái kéo ghế đối diện cho bạn...*")
+            await it.response.send_message(f"{self.emojis('br_dealer')} *Nhà Cái kéo ghế đối diện cho bạn...* "
+                                           f"(độ khó {DIFFICULTY[lobby.difficulty][0]})")
             lobby.message = None
             err2 = await self.lobby_start(lobby, it.user)
             if err2:
@@ -398,8 +417,11 @@ class TableCog(commands.Cog):
         await it.response.send_message("Bạn không ở trong ván nào tại kênh này.", ephemeral=True)
 
     @br.command(name="stats", description="Thống kê người chơi + bảng xếp hạng")
-    @app_commands.describe(nguoi_choi="Xem thống kê của ai (bỏ trống = bạn)")
-    async def stats_cmd(self, it: discord.Interaction, nguoi_choi: discord.User | None = None) -> None:
+    @app_commands.describe(nguoi_choi="Xem thống kê của ai (bỏ trống = bạn)", bang="Xếp hạng theo")
+    @app_commands.choices(bang=[app_commands.Choice(name="🏆 Số trận thắng", value="wins"),
+                                app_commands.Choice(name="🪙 Xu", value="coins")])
+    async def stats_cmd(self, it: discord.Interaction, nguoi_choi: discord.User | None = None,
+                        bang: app_commands.Choice[str] | None = None) -> None:
         user = nguoi_choi or it.user
         st = self.stats.get(user.id)
         e = discord.Embed(title=f"📊 Hồ sơ của {user.display_name}", color=COLOR)
@@ -417,11 +439,20 @@ class TableCog(commands.Cog):
             e.add_field(name="Lá đỏ gây ra", value=f"{self.emojis('br_red')} {st['reds_dealt']}")
             e.add_field(name="Lá đỏ dính phải", value=f"{self.emojis('br_skull')} {st['reds_taken']}")
             e.add_field(name="Vật phẩm đã dùng", value=f"{self.emojis('br_mystery')} {st['items_used']}")
-        top = self.stats.top(5)
+            e.add_field(name="Chuỗi thắng", value=f"🔥 {st['streak']} (kỷ lục {st['best_streak']})")
+        if st:
+            e.add_field(name="Ví", value=f"{self.emojis('br_coin')} **{st['coins']}** xu")
+            owned = self.stats.owned_titles(user.id)
+            e.add_field(name="Danh hiệu", value=(self.title_label(st["title"]) or "—") + f"  ({len(owned)}/{len(progress.TITLES)})")
+        top = self.stats.top(5, by=bang.value if bang else "wins")
         if top:
             medals = ["🥇", "🥈", "🥉", "4.", "5."]
-            e.add_field(name="🏆 Bảng xếp hạng", inline=False, value="\n".join(
-                f"{medals[i]} **{r['name']}** — {r['wins']} thắng / {r['games']} ván" for i, r in enumerate(top)))
+            if bang and bang.value == "coins":
+                rows = [f"{medals[i]} **{r['name']}** — {self.emojis('br_coin')} {r['coins']} xu" for i, r in enumerate(top)]
+            else:
+                rows = [f"{medals[i]} **{r['name']}** — {r['wins']} thắng / {r['games']} ván" for i, r in enumerate(top)]
+            e.add_field(name="🏆 Bảng xếp hạng" + (" (giàu nhất)" if bang and bang.value == "coins" else ""),
+                        inline=False, value="\n".join(rows))
         await it.response.send_message(embed=e)
 
     @br.command(name="backupdb", description="Sao lưu / khôi phục dữ liệu thống kê qua kênh Discord (admin)")
@@ -473,6 +504,108 @@ class TableCog(commands.Cog):
         except BackupError as exc:
             await it.followup.send(f"❌ {exc}", ephemeral=True)
 
+    # ------------------------------------------------------------ xu, danh hiệu, cửa hàng, nhạc
+    def title_label(self, title_id: str) -> str:
+        t = progress.TITLES.get(title_id)
+        return f"{self.emojis(progress.TIERS[t.tier][1])} **{t.name}**" if t else ""
+
+    def item_fields(self) -> list[tuple[str, str]]:
+        E = self.emojis
+        rows = [f"{E(f'br_{k.value}')} **{name}** — {desc}" for k, (_, name, desc) in ITEM_INFO.items()]
+        half = (len(rows) + 1) // 2
+        return [("🎒 Vật phẩm", "\n".join(rows[:half])[:1024]), ("🎒 Vật phẩm (tiếp)", "\n".join(rows[half:])[:1024])]
+
+    @staticmethod
+    def find_title(query: str) -> progress.Title | None:
+        q = query.strip().lower()
+        for t in progress.TITLES.values():
+            if q in (t.id, t.name.lower()):
+                return t
+        return None
+
+    @br.command(name="daily", description="Điểm danh mỗi ngày nhận xu (liên tiếp nhiều ngày thưởng càng lớn)")
+    async def daily(self, it: discord.Interaction) -> None:
+        ok, gain, streak = self.stats.claim_daily(it.user.id, it.user.display_name,
+                                                  progress.DAILY_COINS, progress.DAILY_STREAK_BONUS)
+        C = self.emojis("br_coin")
+        if not ok:
+            await it.response.send_message(f"Hôm nay bạn đã điểm danh rồi ({streak} ngày liên tiếp). Mai quay lại nhé — Nhà Cái nhớ mặt bạn.",
+                                           ephemeral=True)
+            return
+        await it.response.send_message(
+            f"{C} {it.user.mention} nhận **{gain}** xu · chuỗi điểm danh **{streak}** ngày · ví: **{self.stats.coins(it.user.id)}** xu")
+
+    @br.command(name="danhhieu", description="Xem / đeo danh hiệu")
+    @app_commands.describe(deo="Mã hoặc tên danh hiệu muốn đeo (bỏ trống = xem danh sách)")
+    async def titles(self, it: discord.Interaction, deo: str | None = None) -> None:
+        owned = self.stats.owned_titles(it.user.id)
+        if deo:
+            t = self.find_title(deo)
+            if not t:
+                await it.response.send_message("Không có danh hiệu đó. Gõ lệnh không kèm tên để xem danh sách.", ephemeral=True)
+                return
+            if t.id not in owned:
+                await it.response.send_message(f"Bạn chưa có **{t.name}** — {t.how}.", ephemeral=True)
+                return
+            self.stats.set_title(it.user.id, t.id)
+            await it.response.send_message(f"Đã đeo {self.title_label(t.id)}. Nó sẽ hiện cạnh tên bạn trên bàn chơi.")
+            return
+        cur = self.stats.title(it.user.id)
+        e = discord.Embed(title=f"🎖️ Danh hiệu — {it.user.display_name}", color=COLOR_DARK,
+                          description=f"Đang đeo: {self.title_label(cur) or '—'}\nĐã có **{len(owned)}/{len(progress.TITLES)}**")
+        for tier, (tname, emo) in progress.TIERS.items():
+            rows = []
+            for t in progress.TITLES.values():
+                if t.tier != tier:
+                    continue
+                mark = "✅" if t.id in owned else "🔒"
+                cost = f" · {self.emojis('br_coin')} {t.price}" if t.price else ""
+                rows.append(f"{mark} **{t.name}** `{t.id}` — {t.how}{cost}")
+            if rows:
+                e.add_field(name=f"{self.emojis(emo)} {tname}", value="\n".join(rows)[:1024], inline=False)
+        e.set_footer(text="Đeo: /br danhhieu deo:<mã> • tbr danhhieu <mã>")
+        await it.response.send_message(embed=e, ephemeral=True)
+
+    @br.command(name="shop", description="Cửa hàng danh hiệu — tiêu xu thắng được")
+    @app_commands.describe(mua="Mã danh hiệu muốn mua (bỏ trống = xem hàng)")
+    async def shop(self, it: discord.Interaction, mua: str | None = None) -> None:
+        C = self.emojis("br_coin")
+        if mua:
+            t = self.find_title(mua)
+            if not t or not t.price:
+                await it.response.send_message("Món đó không bán. Gõ lệnh không kèm tên để xem hàng.", ephemeral=True)
+                return
+            if t.id in self.stats.owned_titles(it.user.id):
+                await it.response.send_message(f"Bạn đã có **{t.name}** rồi.", ephemeral=True)
+                return
+            if not self.stats.spend(it.user.id, t.price):
+                await it.response.send_message(f"Không đủ xu: cần {C} {t.price}, bạn có {self.stats.coins(it.user.id)}.", ephemeral=True)
+                return
+            self.stats.grant_title(it.user.id, it.user.display_name, t.id)
+            self.stats.set_title(it.user.id, t.id)
+            await it.response.send_message(f"🛒 {it.user.mention} đã mua và đeo {self.title_label(t.id)}. "
+                                           f"Nhà Cái gật đầu, đếm tiền chậm rãi.")
+            return
+        e = discord.Embed(title="🛒 Cửa hàng của Nhà Cái", color=0xD4A017,
+                          description=f"Ví của bạn: {C} **{self.stats.coins(it.user.id)}** xu")
+        owned = self.stats.owned_titles(it.user.id)
+        for t in progress.shop_items():
+            e.add_field(name=f"{self.emojis(progress.TIERS[t.tier][1])} {t.name}",
+                        value=f"{C} {t.price} · mã `{t.id}`" + (" · ✅ đã có" if t.id in owned else ""), inline=False)
+        e.set_footer(text="Mua: /br shop mua:<mã> • tbr mua <mã> • Kiếm xu: thắng ván, /br daily")
+        await it.response.send_message(embed=e)
+
+    @br.command(name="nhac", description="Nghe nhạc nền của BÀN RỦI (bot tự soạn)")
+    @app_commands.describe(bai="Bản nhạc")
+    @app_commands.choices(bai=[app_commands.Choice(name=v, value=k) for k, v in music.TRACKS.items()])
+    async def nhac(self, it: discord.Interaction, bai: app_commands.Choice[str] | None = None) -> None:
+        name = bai.value if bai else "theme"
+        await it.response.defer(thinking=True)
+        data = await asyncio.to_thread(music.wav_bytes, name, 22050)
+        await it.followup.send(f"🎵 **{music.TRACKS[name]}** — nhạc tự soạn bằng code. "
+                               "Bật `am_thanh` khi tạo phòng để nghe trong kênh voice suốt ván.",
+                               file=discord.File(io.BytesIO(data), filename=f"banrui_{name}.wav"))
+
     @br.command(name="help", description="Luật chơi BÀN RỦI")
     async def help(self, it: discord.Interaction) -> None:
         E = self.emojis
@@ -483,11 +616,21 @@ class TableCog(commands.Cog):
             f"• Về **đối thủ**: ĐỎ → họ mất {E('br_hp')}. ĐEN → không gì xảy ra, hết lượt.\n"
             f"• Về **chính mình**: ĐỎ → bạn mất {E('br_hp')}. ĐEN → an toàn **và được đi tiếp**.\n\n"
             "Hết bài → vòng mới, mỗi người nhận thêm 2 vật phẩm. Người cuối cùng còn sinh lực thắng.\n"
-            f"Mỗi lượt có {60}s; hết giờ bài tự lật về bạn. Bỏ lượt 3 lần liền sẽ bị mời ra."))
-        e.add_field(name="🎒 Vật phẩm", inline=False, value="\n".join(
-            f"{E(f'br_{k.value}')} **{name}** — {desc}" for k, (_, name, desc) in ITEM_INFO.items()))
-        e.add_field(name="🃏 Hiệu ứng lá bí ẩn", inline=False, value=(
-            "Lời nguyền kép (đỏ x2) · Đảo chiều (lá kế đổi màu) · Xáo lại · Xiềng xích (đối thủ mất lượt) · Cống nạp (cướp đồ)"))
+            f"Mỗi lượt có {TURN_SECONDS}s. Không quyết định thì **lượt bị huỷ**, bài chuyển cho người kế tiếp; "
+            f"sau {HURRY_AFTER}s người đang chờ cũng có thể bấm **⏭️ Bỏ lượt người đang treo**. "
+            f"Treo {AFK_LIMIT} lượt liền sẽ bị **xử THUA**.\n"
+            "Nhà Cái **nhớ mặt** người chơi: ai hay thắng nó thì lần sau nó cảnh giác hơn (ít sơ suất, thêm đồ, thêm máu) "
+            "— nhưng thắng được thì nhiều xu hơn."))
+        for name_, part in self.item_fields():
+            e.add_field(name=name_, inline=False, value=part)
+        e.add_field(name="🃏 Hiệu ứng lá bí ẩn", inline=False, value=" · ".join(
+            m.group(0) for v in MYSTERY_TEXT.values() if (m := re.match(r"\S+ \*\*[^*]+\*\*", v))))
+        e.add_field(name="🌒 Sự kiện vòng (từ vòng 2)", inline=False, value="\n".join(
+            f"**{v[0]}** — {v[1]}" for v in ROUND_EVENTS.values())[:1024])
+        e.add_field(name="🪙 Thắng được gì?", inline=False, value=(
+            "Mỗi ván: xu, chuỗi thắng, thưởng thắng tuyệt đối / ngàn cân treo sợi tóc. "
+            "Đấu Nhà Cái độ khó cao được nhân xu. Mở khoá **danh hiệu** hiện trên bàn chơi, "
+            "mua danh hiệu hiếm ở cửa hàng. Lệnh: `/br daily`, `/br danhhieu`, `/br shop`, `/br nhac`."))
         e.set_thumbnail(url="attachment://dealer.png")
         e.set_footer(text="Trò chơi xác suất giả tưởng. Không có tiền cược thật.")
         await it.response.send_message(embed=e, file=self.emoji_file("br_dealer", "dealer.png"), ephemeral=True)

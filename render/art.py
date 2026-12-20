@@ -409,6 +409,133 @@ def emoji_invert() -> Image.Image:
     return _finish(im, 6, 0.4)
 
 
+def emoji_mirror() -> Image.Image:
+    im, s = _emoji_canvas()
+    d = ImageDraw.Draw(im)
+    d.ellipse((96, 30, 416, 400), fill=(60, 40, 22), outline=BRASS, width=22)
+    d.ellipse((130, 66, 382, 364), fill=(150, 175, 200))
+    d.ellipse((150, 86, 362, 344), fill=(190, 210, 228))
+    d.line((180, 120, 250, 230, 210, 300), fill=(90, 100, 120), width=8)
+    d.line((250, 230, 330, 260), fill=(90, 100, 120), width=8)
+    d.arc((170, 100, 300, 230), 200, 260, fill=(255, 255, 255), width=14)
+    d.polygon([(226, 396), (286, 396), (300, 480), (212, 480)], fill=(60, 40, 22), outline=BRASS)
+    d.rectangle((180, 470, 332, 496), fill=BRASS)
+    return _finish(im, 8, 0.4)
+
+
+def emoji_amulet() -> Image.Image:
+    """Bùa mắt xanh: các vòng tròn đồng tâm."""
+    im, s = _emoji_canvas()
+    d = ImageDraw.Draw(im)
+    d.line((256, 20, 256, 90), fill=BRASS, width=12)
+    d.arc((200, 0, 312, 60), 0, 180, fill=BRASS, width=10)
+    for r, c in ((200, (20, 60, 160)), (150, (245, 245, 250)), (100, (60, 150, 230)), (52, (10, 10, 20))):
+        d.ellipse((256 - r, 296 - r, 256 + r, 296 + r), fill=c)
+    d.ellipse((222, 246, 252, 276), fill=(255, 255, 255))
+    d.ellipse((56, 96, 456, 496), outline=BRASS, width=14)
+    return _finish(im, 14, 0.6)
+
+
+def emoji_candle() -> Image.Image:
+    im, s = _emoji_canvas()
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((176, 210, 336, 470), 20, fill=(235, 225, 205))
+    for x, ln in ((196, 70), (300, 110), (250, 40)):
+        d.rounded_rectangle((x - 12, 200, x + 12, 200 + ln), 12, fill=(235, 225, 205))
+    d.ellipse((150, 440, 362, 500), fill=(60, 40, 22), outline=BRASS, width=8)
+    d.line((256, 210, 256, 170), fill=(30, 20, 20), width=8)
+    flame = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    fd = ImageDraw.Draw(flame)
+    fd.polygon(drop_points(256, 150, 42), fill=(255, 140, 30))
+    fd.polygon(drop_points(256, 158, 24), fill=(255, 230, 120))
+    im.alpha_composite(glow(flame, 26, 1.6))
+    return _finish(im)
+
+
+def emoji_pact() -> Image.Image:
+    """Cuộn giấy khế ước + giọt máu."""
+    im, s = _emoji_canvas()
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((90, 80, 422, 440), 20, fill=(222, 200, 160), outline=(120, 90, 50), width=10)
+    d.ellipse((60, 60, 140, 140), fill=(200, 176, 130), outline=(120, 90, 50), width=8)
+    d.ellipse((372, 380, 452, 460), fill=(200, 176, 130), outline=(120, 90, 50), width=8)
+    for y in range(140, 330, 34):
+        d.line((140, y, 372, y), fill=(140, 110, 70), width=8)
+    d.line((150, 370, 300, 360), fill=(40, 20, 20), width=6)
+    d.polygon(drop_points(340, 360, 50), fill=BLOOD, outline=(80, 0, 6))
+    d.ellipse((316, 350, 336, 372), fill=(255, 120, 120))
+    return _finish(im, 6, 0.4)
+
+
+def _dice_face(d: ImageDraw.ImageDraw, box, n: int, pip=(30, 10, 12)):
+    x0, y0, x1, y1 = box
+    w = x1 - x0
+    pos = {1: [(0.5, 0.5)], 2: [(0.28, 0.28), (0.72, 0.72)], 3: [(0.25, 0.25), (0.5, 0.5), (0.75, 0.75)],
+           4: [(0.28, 0.28), (0.72, 0.28), (0.28, 0.72), (0.72, 0.72)],
+           5: [(0.25, 0.25), (0.75, 0.25), (0.5, 0.5), (0.25, 0.75), (0.75, 0.75)],
+           6: [(0.28, 0.22), (0.72, 0.22), (0.28, 0.5), (0.72, 0.5), (0.28, 0.78), (0.72, 0.78)]}[n]
+    r = w * 0.085
+    for px, py in pos:
+        c = BLOOD if n == 1 else pip
+        d.ellipse((x0 + px * w - r, y0 + py * w - r, x0 + px * w + r, y0 + py * w + r), fill=c)
+
+
+def dice_image(n: int, size: int = 512) -> Image.Image:
+    im = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    m = size * 0.12
+    d.rounded_rectangle((m, m, size - m, size - m), int(size * 0.14), fill=BONE, outline=(90, 70, 60), width=max(2, size // 40))
+    _dice_face(d, (m, m, size - m, size - m), n)
+    return im
+
+
+def emoji_dice() -> Image.Image:
+    im, s = _emoji_canvas()
+    die = dice_image(5).rotate(-14, resample=Image.BICUBIC, expand=True)
+    im.alpha_composite(die.resize((440, 440), Image.LANCZOS), (36, 36))
+    return _finish(im, 6, 0.4)
+
+
+def emoji_coin() -> Image.Image:
+    im, s = _emoji_canvas()
+    d = ImageDraw.Draw(im)
+    d.ellipse((50, 70, 462, 482), fill=(150, 100, 30))
+    d.ellipse((50, 40, 462, 452), fill=(230, 180, 60), outline=(150, 100, 30), width=14)
+    d.ellipse((110, 100, 402, 392), outline=(255, 225, 130), width=10)
+    d.polygon(eye_points(256, 246, 100, 52), fill=(150, 100, 30))
+    d.ellipse((226, 216, 286, 276), fill=(255, 225, 130))
+    d.arc((90, 70, 300, 280), 200, 250, fill=(255, 250, 220), width=16)
+    return _finish(im, 10, 0.6)
+
+
+TIER_COLORS = {
+    "bronze": ((205, 127, 50), (120, 70, 30)),
+    "silver": ((200, 205, 215), (110, 115, 125)),
+    "gold": ((240, 195, 70), (150, 100, 20)),
+    "blood": ((200, 20, 30), (90, 0, 6)),
+}
+
+
+def emoji_tier(tier: str) -> Image.Image:
+    im, s = _emoji_canvas()
+    d = ImageDraw.Draw(im)
+    main, dark = TIER_COLORS[tier]
+    d.polygon([(150, 20), (230, 20), (290, 200), (220, 230)], fill=(120, 14, 20))
+    d.polygon([(362, 20), (282, 20), (222, 200), (292, 230)], fill=(160, 20, 28))
+    pts = []
+    for i in range(16):
+        a = math.pi / 8 * i - math.pi / 2
+        r = 200 if i % 2 == 0 else 165
+        pts.append((256 + r * math.cos(a), 310 + r * math.sin(a)))
+    d.polygon(pts, fill=dark)
+    d.ellipse((101, 155, 411, 465), fill=main, outline=dark, width=12)
+    star(d, 256, 310, 95, dark)
+    star(d, 256, 300, 80, (255, 255, 255, 110) if tier != "blood" else (255, 150, 150))
+    if tier == "blood":
+        d.polygon(drop_points(256, 330, 34), fill=(60, 0, 4))
+    return _finish(im, 12 if tier in ("gold", "blood") else 6, 0.7)
+
+
 EMOJI_BUILDERS = {
     "br_red": lambda: emoji_card("red"),
     "br_black": lambda: emoji_card("black"),
@@ -426,6 +553,16 @@ EMOJI_BUILDERS = {
     "br_chain": emoji_chain,
     "br_x2": lambda: emoji_text("x2", (255, 220, 200), BLOOD),
     "br_invert": emoji_invert,
+    "br_mirror": emoji_mirror,
+    "br_amulet": emoji_amulet,
+    "br_candle": emoji_candle,
+    "br_pact": emoji_pact,
+    "br_dice": emoji_dice,
+    "br_coin": emoji_coin,
+    "br_tier_bronze": lambda: emoji_tier("bronze"),
+    "br_tier_silver": lambda: emoji_tier("silver"),
+    "br_tier_gold": lambda: emoji_tier("gold"),
+    "br_tier_blood": lambda: emoji_tier("blood"),
 }
 
 
@@ -663,8 +800,9 @@ def gif_reveal(color: str, *, tease: bool = False, inverted: bool = False, fps: 
     return encode_gif(frames, durs, loop=False)
 
 
-def gif_round(reds: int, blacks: int, round_no: int, fps: int = 14, meta: dict | None = None) -> bytes:
-    """Nạp bài: lộ màu từng lá -> úp xuống -> xáo trộn."""
+def gif_round(reds: int, blacks: int, round_no: int, fps: int = 14, meta: dict | None = None,
+              *, hidden: bool = False, event: str | None = None) -> bytes:
+    """Nạp bài: lộ màu từng lá -> úp xuống -> xáo trộn. hidden=True (sương mù): chỉ thấy mặt lưng."""
     rng = random.Random(round_no * 31 + reds * 7 + blacks)
     total = reds + blacks
     cw = 46 if total <= 6 else 38
@@ -675,18 +813,33 @@ def gif_round(reds: int, blacks: int, round_no: int, fps: int = 14, meta: dict |
     y = H * 0.6
     frames, durs = [], []
 
+    if hidden:
+        rng.shuffle(colors)
+
     def base(title=True):
         f = background().copy()
+        if hidden:
+            fog = Image.new("RGBA", f.size, (150, 150, 165, 0))
+            fd = ImageDraw.Draw(fog, "RGBA")
+            for k in range(14):
+                fx = (k * 71 + len(frames) * 6) % (W + 120) - 60
+                fy = H * 0.5 + math.sin(k * 1.7) * 60
+                fd.ellipse((fx - 90, fy - 30, fx + 90, fy + 30), fill=(150, 150, 165, 55))
+            f.alpha_composite(fog.filter(ImageFilter.GaussianBlur(14)))
         if title:
             caption(f, f"VÒNG {round_no}", 32, 34, BONE, BLOOD)
+        if event:
+            subcaption(f, event, H - 22, 15, (255, 200, 150))
         return f
 
-    # lần lượt đặt bài ngửa
+    # lần lượt đặt bài ngửa (sương mù: đặt úp)
     for k in range(total + 1):
         f = base()
         for i in range(k):
-            place_card(f, red if colors[i] == "red" else black, xs[i], y)
-        subcaption(f, f"{reds} ĐỎ  •  {blacks} ĐEN", 66, 16, (230, 120, 110))
+            img = back if hidden else (red if colors[i] == "red" else black)
+            place_card(f, img, xs[i], y)
+        label = f"{total} LÁ  •  ? ĐỎ  •  ? ĐEN" if hidden else f"{reds} ĐỎ  •  {blacks} ĐEN"
+        subcaption(f, label, 66, 16, (230, 120, 110))
         frames.append(f)
         durs.append(160)
     f = frames[-1]
@@ -699,9 +852,9 @@ def gif_round(reds: int, blacks: int, round_no: int, fps: int = 14, meta: dict |
         for i in range(total):
             local = clamp(t * 1.6 - i * 0.6 / total)
             sx = math.cos(math.pi * local)
-            img = (red if colors[i] == "red" else black) if sx > 0 else back
+            img = (red if colors[i] == "red" else black) if (sx > 0 and not hidden) else back
             place_card(f, img, xs[i], y, scale_x=sx)
-        subcaption(f, "GHI NHỚ ĐI...", 66, 16, ASH)
+        subcaption(f, "SƯƠNG MÙ CHE KÍN..." if hidden else "GHI NHỚ ĐI...", 66, 16, ASH)
         frames.append(f)
         durs.append(70)
     # xáo: gom lại giữa rồi bung ra
@@ -728,15 +881,18 @@ def gif_item(kind: str, fps: int = 15, meta: dict | None = None) -> bytes:
     rng = random.Random(len(kind))
     frames, durs = [], []
     back = card("back", 90)
+    kind, _, variant = kind.partition("_")  # candle_red, dice_6 ...
     names = {
         "lens": "KÍNH SOI", "pill": "THUỐC HỒI PHỤC", "radar": "MÁY DÒ",
-        "mystery": "LÁ BÀI BÍ ẨN", "hourglass": "ĐỒNG HỒ CÁT",
+        "mystery": "LÁ BÀI BÍ ẨN", "hourglass": "ĐỒNG HỒ CÁT", "mirror": "GƯƠNG PHẢN CHIẾU",
+        "amulet": "BÙA HỘ MỆNH", "candle": "NẾN ĐỐT BÀI", "pact": "KHẾ ƯỚC MÁU", "dice": "XÚC XẮC VẬN MỆNH",
     }
     icon = {
         "lens": emoji_lens, "pill": emoji_pill, "radar": emoji_radar,
-        "mystery": emoji_mystery, "hourglass": emoji_hourglass,
+        "mystery": emoji_mystery, "hourglass": emoji_hourglass, "mirror": emoji_mirror,
+        "amulet": emoji_amulet, "candle": emoji_candle, "pact": emoji_pact, "dice": emoji_dice,
     }[kind]().resize((96, 96), Image.LANCZOS)
-    n = 24
+    n = 30 if kind in ("candle", "dice") else 24
     for i in range(n):
         t = i / (n - 1)
         f = background().copy()
@@ -781,10 +937,130 @@ def gif_item(kind: str, fps: int = 15, meta: dict | None = None) -> bytes:
             f.alpha_composite(big, (int(cx - big.width / 2), int(cy - big.height / 2)))
             if t > 0.5:
                 shadow_text(f, (cx, cy + 82), "+30s", title_font(30), (255, 220, 140), (180, 120, 20))
+        elif kind == "mirror":
+            big = icon.resize((120, 120), Image.LANCZOS)
+            f.alpha_composite(big, (int(cx - 60), int(cy - 60)))
+            d = ImageDraw.Draw(f, "RGBA")
+            # tia đỏ bay tới rồi dội ngược
+            k = t * 2 if t < 0.5 else 2 - t * 2
+            bx = cx - 200 + 140 * k
+            d.line((bx - 40, cy, bx, cy), fill=(255, 40, 40, 230), width=6)
+            if t > 0.45:
+                star(d, cx - 58, cy, 14 * (1 - abs(t - 0.5) * 2) + 4, (255, 255, 255))
+        elif kind == "amulet":
+            big = icon.resize((110, 110), Image.LANCZOS)
+            pulse = 0.5 + 0.5 * math.sin(t * math.tau * 2)
+            ring = Image.new("RGBA", f.size, (0, 0, 0, 0))
+            rd = ImageDraw.Draw(ring)
+            rr = 70 + 25 * pulse
+            rd.ellipse((cx - rr, cy - rr, cx + rr, cy + rr), outline=(90, 170, 255, int(160 + 90 * pulse)), width=6)
+            f.alpha_composite(ring.filter(ImageFilter.GaussianBlur(3)))
+            f.alpha_composite(big, (int(cx - 55), int(cy - 55)))
+        elif kind == "candle":
+            face = card(variant or "red", 90)
+            burn = clamp(t * 1.4 - 0.2)
+            place_card(f, back if burn < 0.35 else face, cx + 40, cy, lift=6)
+            if burn > 0:  # lửa ăn dần lá bài
+                fire = Image.new("RGBA", f.size, (0, 0, 0, 0))
+                fd = ImageDraw.Draw(fire)
+                edge = cy - 60 + min(burn, 0.85) * 70  # cháy từ mép trên xuống, chừa nửa dưới lộ màu
+                for k in range(9):  # lưỡi lửa dọc mép cháy
+                    fx = cx + 40 - 40 + k * 10 + rng.uniform(-3, 3)
+                    h = rng.uniform(10, 22) * (1 - clamp((burn - 0.8) * 4))
+                    if h <= 2:
+                        continue
+                    fd.polygon(drop_points(fx, edge, h * 0.45), fill=(255, 120, 20, 230))
+                    fd.polygon(drop_points(fx, edge + 2, h * 0.25), fill=(255, 235, 140, 255))
+                ash = Image.new("RGBA", f.size, (0, 0, 0, 0))
+                ImageDraw.Draw(ash).rectangle((cx + 1, cy - 66, cx + 79, edge), fill=(18, 12, 10, 240))  # phần đã thành tro
+                f.alpha_composite(ash)
+                f.alpha_composite(glow(fire, 5, 1.0))
+            f.alpha_composite(icon, (int(cx - 130), int(cy - 40)))
+            if t > 0.75:
+                lbl = "ĐỎ" if variant == "red" else "ĐEN"
+                shadow_text(f, (cx + 40, cy + 92), f"ĐÃ CHÁY: {lbl}", title_font(24), BONE, BLOOD if variant == "red" else ASH)
+        elif kind == "pact":
+            big = icon.resize((110, 110), Image.LANCZOS).rotate(math.sin(t * 9) * 6)
+            f.alpha_composite(big, (int(cx - 55), int(cy - 70)))
+            d = ImageDraw.Draw(f)
+            for k in range(7):
+                dy = ((t * 1.6 + k / 7) % 1) * 90
+                dx = cx - 30 + k * 10
+                d.polygon(drop_points(dx, cy + 20 + dy, 5), fill=BLOOD)
+            if t > 0.55:
+                for j, nm in enumerate(("br_lens", "br_mystery")):
+                    em = _emoji_small(nm, 40)
+                    f.alpha_composite(em, (int(cx + 70 + j * 46), int(cy - 20 - 30 * ease_out(clamp((t - 0.55) * 3)))))
+        elif kind == "dice":
+            final = int(variant or 6)
+            roll_t = clamp(t / 0.7)
+            face_n = final if roll_t >= 1 else rng.randint(1, 6)
+            sz = int(110 * (1 + 0.25 * math.sin(math.pi * roll_t)))
+            die = dice_image(face_n, 256).resize((sz, sz), Image.LANCZOS)
+            die = die.rotate((1 - ease_out(roll_t)) * 720, resample=Image.BICUBIC, expand=True)
+            bx = cx - 160 + 160 * ease_out(roll_t)
+            by = cy - abs(math.sin(roll_t * math.pi * 3)) * 60 * (1 - roll_t)
+            f.alpha_composite(die, (int(bx - die.width / 2), int(by - die.height / 2)))
+            if roll_t >= 1:
+                shadow_text(f, (cx, cy + 92), str(final), title_font(34), (255, 225, 200) if final != 1 else EMBER, BLOOD)
         caption(f, names[kind], 30, 28, BONE, BLOOD)
         frames.append(f)
         durs.append(int(1000 / fps))
     durs[-1] = 1200
+    if meta is not None:
+        meta.update(total=sum(durs))
+    return encode_gif(frames, durs, loop=False)
+
+
+# ------------------------------------------------------------------ GIF: phần thưởng
+def gif_reward(coins: int, titles: list[tuple[str, str]] | None = None, fps: int = 14,
+               meta: dict | None = None) -> bytes:
+    """Mưa xu + "+N XU", sau đó (nếu có) huy hiệu "DANH HIỆU MỚI" kèm tên."""
+    rng = random.Random(coins)
+    frames, durs = [], []
+    coin = emoji_coin()
+    drops = [(rng.uniform(0, W), rng.uniform(-H, 0), rng.uniform(140, 260), rng.uniform(18, 34), rng.uniform(0, 6))
+             for _ in range(26)]
+    for i in range(26):
+        t = i / 25
+        f = background().copy()
+        for x0, y0, sp, sz, ph in drops:
+            y = y0 + sp * t * 1.8
+            if -40 < y < H + 40:
+                c = coin.resize((int(sz), int(sz * (0.6 + 0.4 * abs(math.cos(ph + t * 8))))), Image.LANCZOS)
+                f.alpha_composite(c, (int(x0), int(y)))
+        sc = ease_out(clamp(t * 2.5))
+        shadow_text(f, (W // 2, H // 2), f"+{coins} XU", title_font(max(8, int(58 * sc))), (255, 225, 130), (180, 120, 20))
+        caption(f, "PHẦN THƯỞNG", 32, 26, BONE, BLOOD)
+        frames.append(f)
+        durs.append(int(1000 / fps))
+    durs[-1] = 1300 if titles else 2600
+    for name, tier in titles or []:
+        badge = emoji_tier(tier).resize((110, 110), Image.LANCZOS)
+        main, _ = TIER_COLORS[tier]
+        for i in range(22):
+            t = i / 21
+            f = background().copy()
+            rays = Image.new("RGBA", f.size, (0, 0, 0, 0))
+            d = ImageDraw.Draw(rays)
+            for k in range(16):  # tia sáng xoay
+                a = k / 16 * math.tau + t * 1.5
+                d.polygon([(W / 2, H * 0.48), (W / 2 + math.cos(a) * 300, H * 0.48 + math.sin(a) * 300),
+                           (W / 2 + math.cos(a + 0.12) * 300, H * 0.48 + math.sin(a + 0.12) * 300)],
+                          fill=(*main, 60))
+            f.alpha_composite(rays.filter(ImageFilter.GaussianBlur(2)))
+            s2 = ease_out(clamp(t * 2.2))
+            b = badge.resize((max(1, int(110 * s2)), max(1, int(110 * s2))), Image.LANCZOS)
+            f.alpha_composite(b, (int(W / 2 - b.width / 2), int(H * 0.46 - b.height / 2)))
+            caption(f, "DANH HIỆU MỚI", 32, 28, BONE, BLOOD)
+            if t > 0.35:
+                nf = title_font(30)
+                while nf.getlength(name.upper()) > W - 30 and nf.size > 14:
+                    nf = title_font(nf.size - 2)
+                shadow_text(f, (W // 2, H - 38), name.upper(), nf, (255, 235, 200), main)
+            frames.append(f)
+            durs.append(int(1000 / fps))
+        durs[-1] = 2200
     if meta is not None:
         meta.update(total=sum(durs))
     return encode_gif(frames, durs, loop=False)
@@ -831,6 +1107,10 @@ class SeatView:
     is_ai: bool
     skip: int = 0
     avatar: Image.Image | None = None
+    title: str = ""
+    tier: str = ""
+    shield: int = 0
+    mirror: bool = False
 
 
 @dataclass
@@ -918,10 +1198,20 @@ def render_board(view: BoardView) -> bytes:
         while nf.getlength(name) > pw - 84 and len(name) > 2:
             name = name[:-2] + "…"
         pd.text((74, 18), name, font=nf, fill=BONE if s.alive else ASH)
-        status = "ĐẾN LƯỢT" if s.active else ("NHÀ CÁI" if s.is_ai else "người chơi")
+        status = "ĐẾN LƯỢT" if s.active else ("NHÀ CÁI" if s.is_ai else (s.title or "người chơi"))
+        if s.active and s.title:
+            status = f"ĐẾN LƯỢT · {s.title}"
         if s.skip:
             status = "BỊ XIỀNG"
-        pd.text((74, 42), status, font=body_font(12), fill=EMBER if s.active else ASH)
+        sf = body_font(12)
+        while sf.getlength(status) > pw - 84 and len(status) > 4:
+            status = status[:-2] + "…"
+        tier_col = TIER_COLORS.get(s.tier, (ASH, ASH))[0] if s.title and not s.active else None
+        pd.text((74, 42), status, font=sf, fill=EMBER if s.active else (tier_col or ASH))
+        # trạng thái phòng thủ ở góc phải
+        guards = (["br_amulet"] if s.shield else []) + (["br_mirror"] if s.mirror else [])
+        for j, g in enumerate(guards):
+            panel.alpha_composite(_emoji_small(g, 26), (pw - 34 - j * 28, 78))
         # thanh HP
         hs = min(30, (pw - 24) // max(1, s.max_hp) - 2)
         for h in range(s.max_hp):

@@ -108,7 +108,9 @@ def test_full_random_games_terminate():
             kind, arg = brain.next_action(g, me)
             if kind == "item":
                 try:
-                    g.use_item(me.id, arg)
+                    res = g.use_item(me.id, arg)
+                    if res.round_over and not g.ended:
+                        g.new_round()
                 except GameError:
                     pass
                 continue
@@ -132,7 +134,8 @@ def test_dealer_beats_random_player_mostly():
             if me.is_ai:
                 kind, arg = brain.next_action(g, me)
                 if kind == "item":
-                    g.use_item(me.id, arg) if arg in me.items else None
+                    if arg in me.items and g.use_item(me.id, arg).round_over:
+                        g.new_round()
                     continue
                 r = g.flip(me.id, arg)
             else:

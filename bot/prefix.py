@@ -35,6 +35,13 @@ BACKUP_ALIASES = {
     "list": "list", "ds": "list", "danhsach": "list",
     "restore": "restore", "khoiphuc": "restore",
 }
+DIFF_ALIASES = {
+    "de": "de", "dễ": "de", "easy": "de",
+    "thuong": "thuong", "thường": "thuong", "normal": "thuong",
+    "acmong": "acmong", "ácmộng": "acmong", "kho": "acmong", "khó": "acmong", "hard": "acmong", "nightmare": "acmong",
+}
+TRACK_ALIASES = {"theme": "theme", "chude": "theme", "nen": "theme", "tension": "tension", "cang": "tension",
+                 "victory": "victory", "thang": "victory", "defeat": "defeat", "thua": "defeat"}
 ON_WORDS = {"on", "bat", "co", "yes", "true", "1", "amthanh", "sound"}
 OFF_WORDS = {"off", "tat", "khong", "no", "false", "0"}
 
@@ -165,10 +172,11 @@ class PrefixCog(commands.Cog, name="BànRủiPrefix"):
         p = self.prefix
         return (
             f"**Lệnh prefix `{p}br`** (gõ được cả `/br` như cũ)\n"
-            f"`{p}br create <pvp|multi|solo|giai> [máu 2-6] [on]` · bí danh: `tao`\n"
+            f"`{p}br create <pvp|multi|solo|giai> [máu 2-6] [on] [de|thuong|acmong]` · bí danh: `tao`\n"
             f"`{p}br join` (`vao`) · `{p}br leave` (`roi`) · `{p}br start` (`batdau`)\n"
             f"`{p}br inventory` (`do`, `inv`) · `{p}br status` (`st`) · `{p}br surrender` (`dauhang`, `ff`)\n"
-            f"`{p}br stats [@người]` (`tk`) · `{p}br help` (`luat`) · `{p}br backupdb <backup|list|restore> [id]`\n"
+            f"`{p}br stats [@người]` (`tk`) · `{p}br top [xu]` · `{p}br help` (`luat`) · `{p}br backupdb <backup|list|restore> [id]`\n"
+            f"`{p}br daily` · `{p}br xu` · `{p}br danhhieu [mã]` · `{p}br shop` · `{p}br mua <mã>` · `{p}br nhac [bài]`\n"
             f"Hướng dẫn đầy đủ: `{p}help`\n"
             f"Ví dụ: `{p}br tao solo` · `{p}br create pvp 5` · `{p}br tao giai 3 on`"
         )
@@ -189,7 +197,7 @@ class PrefixCog(commands.Cog, name="BànRủiPrefix"):
         e.add_field(name="🪑 Vào bàn", inline=False, value=(
             f"`{p}br tao pvp [máu]` — đấu 1-1\n"
             f"`{p}br tao multi [máu]` — 2–4 người\n"
-            f"`{p}br tao solo [máu]` — đấu với Nhà Cái\n"
+            f"`{p}br tao solo [máu] [de|thuong|acmong]` — đấu Nhà Cái\n"
             f"`{p}br tao giai [máu]` — giải đấu 2–8 người\n"
             f"Thêm `on` để bot vào voice phát âm thanh · máu 2–6\n"
             f"`{p}br vao` · `{p}br roi` · `{p}br batdau` (chủ phòng)"))
@@ -198,15 +206,20 @@ class PrefixCog(commands.Cog, name="BànRủiPrefix"):
             f"`{p}br do` — kho đồ (chỉ mình bạn thấy)\n"
             f"`{p}br st` — trạng thái bàn\n"
             f"`{p}br ff` — đầu hàng"))
+        e.add_field(name="🪙 Phần thưởng", inline=False, value=(
+            f"Thắng ván được **xu**, mở khoá **danh hiệu** (hiện trên bàn chơi)\n"
+            f"`{p}br daily` — điểm danh nhận xu · `{p}br xu` — xem ví\n"
+            f"`{p}br danhhieu [mã]` — xem/đeo danh hiệu\n"
+            f"`{p}br shop` · `{p}br mua <mã>` — cửa hàng danh hiệu\n"
+            f"`{p}br nhac [chude|cang|thang|thua]` — nghe nhạc nền"))
         e.add_field(name="📊 Khác", inline=False, value=(
-            f"`{p}br tk [@người]` — thống kê + bảng xếp hạng\n"
+            f"`{p}br tk [@người]` — thống kê · `{p}br top [xu]` — bảng xếp hạng\n"
             f"`{p}br backup <luu|ds|khoiphuc>` — sao lưu dữ liệu (admin)\n"
             f"`{p}help` — bảng này"))
-        from game.engine import ITEM_INFO
-        e.add_field(name="🎒 Vật phẩm", inline=False, value="\n".join(
-            f"{E(f'br_{k.value}')} **{name}** — {desc}" for k, (_, name, desc) in ITEM_INFO.items()))
+        for name_, part in self.table.item_fields():
+            e.add_field(name=name_, inline=False, value=part)
         e.set_thumbnail(url="attachment://dealer.png")
-        e.set_footer(text="Bí danh: tao=create · vao=join · roi=leave · batdau=start · do=inventory · st=status · ff=surrender · tk=stats")
+        e.set_footer(text="Bí danh: tao=create · vao=join · roi=leave · batdau=start · do=inventory · st=status · ff=surrender · tk=stats · dd=daily · dh=danhhieu · bxh=top")
         return e, self.table.emoji_file("br_dealer", "dealer.png")
 
     async def send_help(self, ctx: commands.Context) -> None:
@@ -230,9 +243,12 @@ class PrefixCog(commands.Cog, name="BànRủiPrefix"):
             return
         hp: int | None = None
         sound = False
+        diff: str | None = None
         for o in opts:
             ol = o.lower()
-            if ol.isdigit():
+            if ol in DIFF_ALIASES:
+                diff = DIFF_ALIASES[ol]
+            elif ol.isdigit():
                 hp = int(ol)
                 if not 2 <= hp <= 6:
                     await ctx.reply("Sinh lực phải từ 2 đến 6.", mention_author=False)
@@ -242,10 +258,11 @@ class PrefixCog(commands.Cog, name="BànRủiPrefix"):
             elif ol in OFF_WORDS:
                 sound = False
             else:
-                await ctx.reply(f"Không hiểu tuỳ chọn `{o}`. Dùng số máu (2–6) và `on`/`off` cho âm thanh.", mention_author=False)
+                await ctx.reply(f"Không hiểu tuỳ chọn `{o}`. Dùng số máu (2–6), `on`/`off` cho âm thanh, `de`/`thuong`/`acmong` cho độ khó.", mention_author=False)
                 return
         cmd = self.table.br.get_command("create")
-        await self._run(ctx, "create", _choice(cmd, "che_do", mode), hp, sound)  # type: ignore[arg-type]
+        await self._run(ctx, "create", _choice(cmd, "che_do", mode), hp, sound,  # type: ignore[arg-type]
+                        _choice(cmd, "do_kho", diff) if diff else None)  # type: ignore[arg-type]
 
     @br.command(name="join", aliases=["vao", "vào"])
     async def join(self, ctx: commands.Context) -> None:
@@ -274,6 +291,45 @@ class PrefixCog(commands.Cog, name="BànRủiPrefix"):
     @br.command(name="stats", aliases=["tk", "thongke"])
     async def stats(self, ctx: commands.Context, nguoi_choi: discord.User | None = None) -> None:
         await self._run(ctx, "stats", nguoi_choi)
+
+    @br.command(name="daily", aliases=["diemdanh", "dd", "nhanxu"])
+    async def daily(self, ctx: commands.Context) -> None:
+        await self._run(ctx, "daily")
+
+    @br.command(name="danhhieu", aliases=["title", "titles", "dh"])
+    async def titles(self, ctx: commands.Context, *ten: str) -> None:
+        args = [a for a in ten if a.lower() not in ("deo", "đeo", "equip")]
+        await self._run(ctx, "danhhieu", " ".join(args) or None)
+
+    @br.command(name="shop", aliases=["cuahang", "ch"])
+    async def shop(self, ctx: commands.Context, *ten: str) -> None:
+        args = [a for a in ten if a.lower() not in ("mua", "buy")]
+        await self._run(ctx, "shop", " ".join(args) or None)
+
+    @br.command(name="mua", aliases=["buy"])
+    async def buy(self, ctx: commands.Context, *ten: str) -> None:
+        if not ten:
+            await self._run(ctx, "shop", None)
+            return
+        await self._run(ctx, "shop", " ".join(ten))
+
+    @br.command(name="nhac", aliases=["music", "nhạc"])
+    async def nhac(self, ctx: commands.Context, bai: str = "") -> None:
+        name = TRACK_ALIASES.get(bai.lower(), "theme")
+        cmd = self.table.br.get_command("nhac")
+        await self._run(ctx, "nhac", _choice(cmd, "bai", name))  # type: ignore[arg-type]
+
+    @br.command(name="xu", aliases=["vi", "ví", "coins", "wallet"])
+    async def wallet(self, ctx: commands.Context) -> None:
+        C = self.table.emojis("br_coin")
+        await ctx.reply(f"{C} Ví của {ctx.author.mention}: **{self.table.stats.coins(ctx.author.id)}** xu · "
+                        f"`{self.prefix}br daily` để điểm danh, `{self.prefix}br shop` để tiêu xu.", mention_author=False)
+
+    @br.command(name="top", aliases=["bxh", "giau"])
+    async def top(self, ctx: commands.Context, kieu: str = "") -> None:
+        cmd = self.table.br.get_command("stats")
+        by = "coins" if kieu.lower() in ("xu", "coins", "giau", "tien") or ctx.invoked_with == "giau" else "wins"
+        await self._run(ctx, "stats", None, _choice(cmd, "bang", by))  # type: ignore[arg-type]
 
     @br.command(name="help", aliases=["luat", "luật", "rules"])
     async def help(self, ctx: commands.Context) -> None:
