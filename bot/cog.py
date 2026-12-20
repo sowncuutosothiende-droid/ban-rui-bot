@@ -15,6 +15,7 @@ from game.engine import ITEM_INFO, Player
 from game.tournament import Tournament
 from storage.stats import StatsDB
 
+from .backup import BackupError, BackupInfo, DiscordBackup
 from .emojis import EmojiBank
 from .session import COLOR, COLOR_DARK, GameSession, send_inventory
 from .voice import VoiceFx
@@ -131,13 +132,45 @@ class LobbyView(discord.ui.View):
             await it.response.send_message("Cửa đã khoá. Ván đấu bắt đầu.", ephemeral=True)
 
 
+class RestoreConfirm(discord.ui.View):
+    def __init__(self, cog: "TableCog", target: BackupInfo, uid: int) -> None:
+        super().__init__(timeout=60)
+        self.cog = cog
+        self.target = target
+        self.uid = uid
+
+    @discord.ui.button(label="Khôi phục", emoji="♻️", style=discord.ButtonStyle.danger)
+    async def confirm(self, it: discord.Interaction, _: discord.ui.Button) -> None:
+        if it.user.id != self.uid:
+            await it.response.send_message("Không phải nút của bạn.", ephemeral=True)
+            return
+        await it.response.edit_message(content="⏳ Đang sao lưu dữ liệu hiện tại rồi khôi phục...", view=None)
+        bk = self.cog.backup
+        assert bk is not None
+        try:
+            if self.cog.stats.row_count():
+                await bk.backup("tự động trước khi khôi phục", skip_if_unchanged=True)
+            rows = await bk.restore(self.target)
+            await it.edit_original_response(content=f"✅ Đã khôi phục **{rows}** người chơi.")
+        except BackupError as exc:
+            await it.edit_original_response(content=f"❌ {exc}")
+        self.stop()
+
+    @discord.ui.button(label="Huỷ", style=discord.ButtonStyle.secondary)
+    async def cancel(self, it: discord.Interaction, _: discord.ui.Button) -> None:
+        await it.response.edit_message(content="Đã huỷ.", view=None)
+        self.stop()
+
+
 class TableCog(commands.Cog):
     br = app_commands.Group(name="br", description="BÀN RỦI — trò chơi xác suất với Nhà Cái")
 
-    def __init__(self, bot: commands.Bot, emojis: EmojiBank, stats: StatsDB) -> None:
+    def __init__(self, bot: commands.Bot, emojis: EmojiBank, stats: StatsDB,
+                 backup: DiscordBackup | None = None) -> None:
         self.bot = bot
         self.emojis = emojis
         self.stats = stats
+        self.backup = backup
         self.lobbies: dict[int, Lobby] = {}
         self.sessions: dict[int, GameSession] = {}
         self.tournaments: dict[int, TournamentRun] = {}
@@ -390,6 +423,55 @@ class TableCog(commands.Cog):
             e.add_field(name="🏆 Bảng xếp hạng", inline=False, value="\n".join(
                 f"{medals[i]} **{r['name']}** — {r['wins']} thắng / {r['games']} ván" for i, r in enumerate(top)))
         await it.response.send_message(embed=e)
+
+    @br.command(name="backupdb", description="Sao lưu / khôi phục dữ liệu thống kê qua kênh Discord (admin)")
+    @app_commands.describe(hanh_dong="Việc cần làm", ma_tin_nhan="ID tin nhắn sao lưu muốn khôi phục (bỏ trống = bản mới nhất)")
+    @app_commands.choices(hanh_dong=[
+        app_commands.Choice(name="💾 Sao lưu ngay", value="backup"),
+        app_commands.Choice(name="📋 Danh sách bản sao lưu", value="list"),
+        app_commands.Choice(name="♻️ Khôi phục (chỉ chủ bot)", value="restore"),
+    ])
+    async def backupdb(self, it: discord.Interaction, hanh_dong: app_commands.Choice[str], ma_tin_nhan: str | None = None) -> None:
+        is_owner = await self.bot.is_owner(it.user)
+        perms = getattr(it.user, "guild_permissions", None)
+        if not (is_owner or (perms and perms.administrator)):
+            await it.response.send_message("Chỉ admin server hoặc chủ bot mới dùng được lệnh này.", ephemeral=True)
+            return
+        if not self.backup:
+            await it.response.send_message("Chưa bật sao lưu. Đặt `BACKUP_CHANNEL_ID` trong file `.env` rồi khởi động lại bot.", ephemeral=True)
+            return
+        await it.response.defer(ephemeral=True, thinking=True)
+        try:
+            if hanh_dong.value == "backup":
+                info = await self.backup.backup(f"thủ công bởi {it.user}")
+                assert info is not None
+                await it.followup.send(f"💾 Đã sao lưu **{info.rows}** người chơi → {info.message.jump_url}", ephemeral=True)
+            elif hanh_dong.value == "list":
+                items = await self.backup.list_backups()
+                if not items:
+                    await it.followup.send("Chưa có bản sao lưu nào trong kênh.", ephemeral=True)
+                    return
+                lines = [f"`{b.message.id}` · <t:{int(b.when.timestamp())}:f> · {b.rows} người chơi · [mở]({b.message.jump_url})"
+                         for b in items[:15]]
+                e = discord.Embed(title="💾 Bản sao lưu (mới nhất trước)", description="\n".join(lines), color=COLOR_DARK)
+                e.set_footer(text=f"Tự động mỗi {self.backup._loop.minutes:g} phút khi có thay đổi • Giữ {self.backup.keep} bản")
+                await it.followup.send(embed=e, ephemeral=True)
+            else:
+                if not is_owner:
+                    await it.followup.send("Khôi phục sẽ ghi đè toàn bộ dữ liệu — chỉ chủ bot được làm.", ephemeral=True)
+                    return
+                items = await self.backup.list_backups()
+                target = items[0] if items and not ma_tin_nhan else next((b for b in items if str(b.message.id) == (ma_tin_nhan or "").strip()), None)
+                if not target:
+                    await it.followup.send("Không tìm thấy bản sao lưu đó.", ephemeral=True)
+                    return
+                await it.followup.send(
+                    f"⚠️ Khôi phục bản <t:{int(target.when.timestamp())}:f> ({target.rows} người chơi)?\n"
+                    f"Dữ liệu hiện tại ({self.stats.row_count()} người chơi) sẽ bị **ghi đè**. "
+                    "Bot sẽ tự sao lưu dữ liệu hiện tại trước khi khôi phục.",
+                    view=RestoreConfirm(self, target, it.user.id), ephemeral=True)
+        except BackupError as exc:
+            await it.followup.send(f"❌ {exc}", ephemeral=True)
 
     @br.command(name="help", description="Luật chơi BÀN RỦI")
     async def help(self, it: discord.Interaction) -> None:
