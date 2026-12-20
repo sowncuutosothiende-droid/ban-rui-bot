@@ -1,0 +1,34 @@
+{
+  "weights": {
+    "attack_p": 0.3,
+    "self_p": 0.6678,
+    "mirror_p": 0.5871,
+    "radar_lo": 0.1744,
+    "radar_hi": 0.6337,
+    "candle_lo": 0.0439,
+    "candle_hi": 0.519,
+    "lens_min_deck": 1.7078,
+    "pact_min_hp": 5.9313,
+    "pact_max_items": 5.0526,
+    "amulet_hp": 4.4309,
+    "mystery_greed": 0.93,
+    "dice_min_hp": 0.0,
+    "pill_missing": 1.5196,
+    "aggr_amulet": 0.3796
+  },
+  "score": 0.728,
+  "baseline_score": 0.6106,
+  "win_rates": {
+    "cao_thu": 0.6184,
+    "dem_bai": 0.8119,
+    "hung_hang": 0.7406,
+    "ngau_nhien": 0.9509
+  },
+  "baseline_win_rates": {
+    "cao_thu": 0.493,
+    "dem_bai": 0.7121,
+    "hung_hang": 0.5884,
+    "ngau_nhien": 0.8682
+  },
+  "games_played": 7552000
+}

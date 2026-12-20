@@ -21,7 +21,7 @@ from storage.stats import StatsDB
 
 from .backup import BackupError, BackupInfo, DiscordBackup
 from .emojis import EmojiBank
-from .session import COLOR, COLOR_DARK, GameSession, send_inventory
+from .session import AFK_LIMIT, COLOR, COLOR_DARK, HURRY_AFTER, TURN_SECONDS, GameSession, send_inventory
 from .voice import VoiceFx
 
 log = logging.getLogger("banrui.cog")
@@ -616,7 +616,11 @@ class TableCog(commands.Cog):
             f"• Về **đối thủ**: ĐỎ → họ mất {E('br_hp')}. ĐEN → không gì xảy ra, hết lượt.\n"
             f"• Về **chính mình**: ĐỎ → bạn mất {E('br_hp')}. ĐEN → an toàn **và được đi tiếp**.\n\n"
             "Hết bài → vòng mới, mỗi người nhận thêm 2 vật phẩm. Người cuối cùng còn sinh lực thắng.\n"
-            f"Mỗi lượt có {60}s; hết giờ bài tự lật về bạn. Bỏ lượt 3 lần liền sẽ bị mời ra."))
+            f"Mỗi lượt có {TURN_SECONDS}s. Không quyết định thì **lượt bị huỷ**, bài chuyển cho người kế tiếp; "
+            f"sau {HURRY_AFTER}s người đang chờ cũng có thể bấm **⏭️ Bỏ lượt người đang treo**. "
+            f"Treo {AFK_LIMIT} lượt liền sẽ bị **xử THUA**.\n"
+            "Nhà Cái **nhớ mặt** người chơi: ai hay thắng nó thì lần sau nó cảnh giác hơn (ít sơ suất, thêm đồ, thêm máu) "
+            "— nhưng thắng được thì nhiều xu hơn."))
         for name_, part in self.item_fields():
             e.add_field(name=name_, inline=False, value=part)
         e.add_field(name="🃏 Hiệu ứng lá bí ẩn", inline=False, value=" · ".join(

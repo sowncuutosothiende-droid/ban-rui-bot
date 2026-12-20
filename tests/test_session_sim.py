@@ -54,7 +54,7 @@ def fast_sleep(monkeypatch):
     async def quick(t, *a, **k):
         await real(0)
     monkeypatch.setattr(sess.asyncio, "sleep", quick)
-    monkeypatch.setattr(sess, "TURN_SECONDS", 0)
+    monkeypatch.setattr(sess, "TURN_SECONDS", 30)
 
 
 def make_cog(tmp_path):
@@ -117,20 +117,103 @@ def test_solo_vs_dealer(tmp_path):
     asyncio.run(run())
 
 
-def test_timeout_autoflip_and_afk_kick(tmp_path):
+def test_timeout_skips_turn_then_forfeits(tmp_path, monkeypatch):
+    monkeypatch.setattr(sess, "TURN_SECONDS", 0)
+
     async def run():
         cog = make_cog(tmp_path)
         ch = FakeChannel()
         players = [Player(1, "A", 6), Player(2, "B", 6)]
         s = sess.GameSession(cog, ch, players, {}, mode="pvp")
-        await s.start()
+        cog.sessions[ch.id] = s
+        first = None
+        task = asyncio.create_task(s.start())
         end = time.time() + 60
-        while time.time() < end:
+        while time.time() < end and not s.closed:
             await tick()
-            if s.closed:
+            if first is None and s.game.turn_count >= 0 and not s.busy and s.game.round_no:
+                first = s.game.current.id
+        await task
+        while time.time() < end and s in cog.sessions.values():
+            await tick()
+        g = s.game
+        assert s.closed and g.ended
+        skips = [h for h in g.history if "mất lượt" in h]
+        assert len(skips) >= 2, g.history                      # lượt bị huỷ, không tự lật bài
+        assert not any("lật về" in h for h in g.history)        # không có lá nào bị lật hộ
+        assert any("xử thua" in h for h in g.history)
+        loser = next(p for p in players if p.surrendered)
+        assert loser.id == first and g.winner is not loser
+        assert all(p.hp == 6 for p in players)
+    asyncio.run(run())
+
+
+class FakeResp:
+    def __init__(self):
+        self.msgs = []
+
+    async def send_message(self, content=None, **kw):
+        self.msgs.append(content)
+
+    async def defer(self, **kw):
+        self.msgs.append("defer")
+
+
+class FakeIt:
+    def __init__(self, uid):
+        self.user = type("U", (), {"id": uid})()
+        self.response = FakeResp()
+
+
+def test_waiting_player_can_skip_stalled_turn(tmp_path, monkeypatch):
+    async def run():
+        monkeypatch.setattr(sess, "TURN_SECONDS", 999)
+        monkeypatch.setattr(sess, "HURRY_AFTER", 30)
+        cog = make_cog(tmp_path)
+        ch = FakeChannel()
+        players = [Player(1, "A", 3), Player(2, "B", 3)]
+        s = sess.GameSession(cog, ch, players, {}, mode="pvp")
+        cog.sessions[ch.id] = s
+        await s.start()
+        cur = s.game.current
+        other = s.game.opponents(cur.id)[0]
+        view = sess.TurnView(s)
+        it = FakeIt(other.id)
+        await view.hurry.callback(it)          # quá sớm
+        assert "suy nghĩ" in it.response.msgs[-1] and s.game.current is cur
+        it2 = FakeIt(cur.id)
+        await view.hurry.callback(it2)         # không tự bỏ lượt mình
+        assert "lượt của bạn" in it2.response.msgs[-1]
+        s.turn_started -= 31
+        it3 = FakeIt(other.id)
+        await view.hurry.callback(it3)
+        for _ in range(50):
+            await tick()
+            if s.game.current is other:
                 break
-        assert s.closed
-        assert any("bỏ lượt" in h or "đầu hàng" in h for h in s.game.history)
+        assert s.game.current is other and s.afk[cur.id] == 1
+        assert any("bị bỏ lượt vì treo" in h for h in s.game.history)
+        s._stop_timer()
+        s.closed = True
+    asyncio.run(run())
+
+
+def test_dealer_remembers_players_who_beat_it(tmp_path):
+    async def run():
+        cog = make_cog(tmp_path)
+        for _ in range(5):
+            cog.stats.remember_vs_dealer(9, True, 3, 4)
+        ch = FakeChannel()
+        players = [Player(9, "Mai", 3), Player(DEALER_ID, "NHÀ CÁI", 3, is_ai=True)]
+        s = sess.GameSession(cog, ch, players, {}, mode="solo", difficulty="de")
+        assert s.alert == 3
+        dealer = s.game.player(DEALER_ID)
+        assert dealer.max_hp == 4 and dealer.bonus_items == 1
+        assert s.brain.blunder == 0 and s.brain.aggression > 0.6
+        cog.sessions[ch.id] = s
+        await drive(s, random.Random(3))
+        prof = cog.stats.dealer_profile(9)
+        assert len(prof.recent) == 6
     asyncio.run(run())
 
 

@@ -34,6 +34,9 @@ class StatsDB:
         for f in TEXT_FIELDS:
             if f not in have:
                 self.conn.execute(f"ALTER TABLE stats ADD COLUMN {f} TEXT NOT NULL DEFAULT ''")
+        self.conn.execute("CREATE TABLE IF NOT EXISTS dealer_memory (user_id INTEGER PRIMARY KEY, "
+                          "recent TEXT NOT NULL DEFAULT '', unsure_attack INTEGER NOT NULL DEFAULT 0, "
+                          "unsure_total INTEGER NOT NULL DEFAULT 0)")
         self.conn.execute("CREATE TABLE IF NOT EXISTS owned_titles (user_id INTEGER NOT NULL, title_id TEXT NOT NULL, "
                           "PRIMARY KEY (user_id, title_id))")
         self.conn.commit()
@@ -109,6 +112,25 @@ class StatsDB:
             self.conn.commit()
             self.version += 1
             return True, gain, streak
+
+    # ------------------------------------------------------------ trí nhớ của Nhà Cái
+    def dealer_profile(self, user_id: int):
+        from game.dealer import Profile
+        row = self.conn.execute("SELECT recent, unsure_attack, unsure_total FROM dealer_memory WHERE user_id = ?",
+                                (user_id,)).fetchone()
+        return Profile(*row) if row else Profile()
+
+    def remember_vs_dealer(self, user_id: int, won: bool | None, unsure_attack: int, unsure_total: int) -> None:
+        """Ghi lại kết quả (won=None: không tính thắng thua) và thói quen ra quyết định khi chưa chắc màu."""
+        with self._lock:
+            self.conn.execute("INSERT OR IGNORE INTO dealer_memory (user_id) VALUES (?)", (user_id,))
+            if won is not None:
+                self.conn.execute("UPDATE dealer_memory SET recent = substr(recent || ?, -10) WHERE user_id = ?",
+                                  ("W" if won else "L", user_id))
+            self.conn.execute("UPDATE dealer_memory SET unsure_attack = unsure_attack + ?, unsure_total = unsure_total + ? "
+                              "WHERE user_id = ?", (unsure_attack, unsure_total, user_id))
+            self.conn.commit()
+            self.version += 1
 
     # ------------------------------------------------------------ danh hiệu
     def owned_titles(self, user_id: int) -> set[str]:

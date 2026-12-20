@@ -224,3 +224,36 @@ def test_help_embeds_fit_discord_limits(tmp_path):
     assert len(e) <= 6000 and all(len(f.value) <= 1024 for f in e.fields)
     for name, part in cog.item_fields():
         assert part and len(part) <= 1024
+
+
+# ---------------------------------------------------------------- huỷ lượt + Nhà Cái học
+def test_skip_turn_passes_without_flipping():
+    g = make()
+    a = g.current
+    n = len(g.deck)
+    g.skip_turn(a.id)
+    assert g.current is not a and len(g.deck) == n and "mất lượt" in g.history[-1]
+    with pytest.raises(GameError):
+        g.skip_turn(a.id)
+
+
+def test_alert_levels():
+    from game.dealer import alert_level
+    assert alert_level("WW") == 0                 # chưa đủ ván
+    assert alert_level("LLLLW") == 0
+    assert alert_level("LWLWL") == 1
+    assert alert_level("LLWWW") == 2              # thắng 3 liền
+    assert alert_level("WWWWWWWLLL") == 3
+    assert alert_level("L" * 3 + "W" * 10) == 3   # chỉ xét 10 ván gần nhất
+
+
+def test_trained_weights_load_and_clamp(tmp_path):
+    import json
+    from game.dealer import DealerBrain, Weights
+    f = tmp_path / "w.json"
+    f.write_text(json.dumps({"weights": {"attack_p": 5, "self_p": 0.42}}))
+    w = Weights.load(f)
+    assert w.attack_p == 0.7 and w.self_p == 0.42
+    assert Weights.load(tmp_path / "khong_co.json") == Weights()
+    b = DealerBrain(random.Random(1), weights=w, alert=2, level="de")
+    assert 0 < b.blunder < 0.35

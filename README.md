@@ -18,7 +18,9 @@ Nghe thử nhạc chủ đề: [docs/banrui_theme.wav](docs/banrui_theme.wav)
   - Về **đối thủ**: ĐỎ → đối thủ mất 1 ❤. ĐEN → hết lượt.
   - Về **chính mình**: ĐỎ → bạn mất 1 ❤. ĐEN → an toàn **và được đi tiếp**.
 - Hết bài thì sang vòng mới, mỗi người nhận 2 vật phẩm (tối đa 6). Ai còn trụ lại cuối cùng sẽ thắng.
-- Mỗi lượt có 60 giây (hiện đồng hồ đếm ngược ngay trong embed). Hết giờ thì bài tự lật về bạn, bỏ lượt 3 lần liền sẽ bị loại.
+- Mỗi lượt có 60 giây (hiện đồng hồ đếm ngược ngay trong embed). Hết giờ mà chưa quyết định thì **lượt bị huỷ**:
+  không lật lá nào, bài chuyển cho người kế tiếp. Sau 30 giây, người đang chờ có thể bấm **⏭️ Bỏ lượt người đang treo**
+  để khỏi phải đợi. Treo **2 lượt liền** sẽ bị **xử THUA**.
 
 | Vật phẩm | Tác dụng |
 |---|---|
@@ -43,6 +45,22 @@ Từ vòng 2, mỗi vòng có 40% xảy ra một sự kiện: 🌕 **Trăng máu
 | 😶 Dễ | Hay đoán bừa, ít dùng đồ | x0.6 |
 | 🎩 Thường | Đếm bài, dùng đồ có tính toán | x1 |
 | 👁️ Ác mộng | +1 ❤, +1 vật phẩm mỗi vòng, không bao giờ sai | x2 |
+
+## Nhà Cái biết học
+- **Huấn luyện trước bằng tự đấu**: `scripts/train_dealer.py` cho Nhà Cái đấu hàng triệu ván với 4 kiểu người chơi giả lập
+  (cao thủ đếm bài, người đếm bài thường, kẻ hung hăng, người bấm bừa) và tiến hoá dần 15 ngưỡng quyết định
+  (khi nào ném lá về đối thủ, khi nào soi, đốt nến, đeo bùa, ký khế ước...). Kết quả nằm trong `game/dealer_weights.json`,
+  bot tự đọc khi khởi động. Muốn huấn luyện lại: `python scripts/train_dealer.py` (thêm `--gens 100` để lâu hơn).
+- **Nhớ mặt từng người chơi**: Nhà Cái ghi lại 10 ván gần nhất bạn đấu với nó và thói quen của bạn khi chưa chắc màu bài.
+  Bạn thắng nó càng nhiều thì nó càng cảnh giác:
+
+  | Mức | Khi nào | Nhà Cái |
+  |---|---|---|
+  | 🧐 Cảnh giác | thắng ≥ 40% | sơ suất ít đi hẳn (ở độ khó Dễ) |
+  | 😠 Ghi thù | thắng ≥ 55% hoặc thắng 3 ván liền | không sơ suất, thêm 1 vật phẩm mỗi vòng |
+  | 👁️ Thù dai | thắng ≥ 70% | như trên + thêm 1 ❤ |
+
+  Mỗi mức cảnh giác cộng thêm x0.25 xu khi bạn thắng. Gặp người hay ném bài về nó, Nhà Cái đeo bùa hộ mệnh sớm hơn.
 
 ## Thắng được gì?
 - **Xu 🪙**: ngồi vào bàn +10, thắng +50 (+15 mỗi đối thủ thêm), thắng còn nguyên máu +25,
@@ -171,7 +189,9 @@ Trong ván có 4 nút: **Lật cho mình**, **Lật cho đối thủ** (từ 3 n
 ## Cấu trúc
 ```
 game/engine.py      luật chơi thuần Python (không phụ thuộc Discord)
-game/dealer.py      Nhà Cái AI (đếm bài, dùng đồ có tính toán) + kho thoại
+game/dealer.py      Nhà Cái AI (trọng số huấn luyện, trí nhớ người chơi) + kho thoại
+game/dealer_weights.json  trọng số Nhà Cái sau huấn luyện
+scripts/train_dealer.py   huấn luyện Nhà Cái bằng tự đấu
 game/tournament.py  nhánh đấu loại trực tiếp (miễn đấu, rút lui)
 game/progress.py    xu, danh hiệu, cửa hàng
 render/art.py       vẽ emoji, lá bài, bàn chơi, mọi GIF

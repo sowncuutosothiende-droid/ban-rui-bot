@@ -13,7 +13,7 @@ import discord
 from PIL import Image
 
 from game import progress
-from game.dealer import DEALER_ID, DIFFICULTY, DealerBrain, line
+from game.dealer import ALERT_NAMES, DEALER_ID, DIFFICULTY, DealerBrain, line
 from game.engine import ITEM_INFO, ROUND_EVENTS, Card, FlipResult, Game, GameError, Item, ItemResult, Player, RoundInfo
 from render import art
 
@@ -28,8 +28,9 @@ GIF_DIR = art.ROOT / "assets" / "gifs"
 GIF_META: dict[str, dict] = json.loads((GIF_DIR / "meta.json").read_text()) if (GIF_DIR / "meta.json").exists() else {}
 COLOR = 0x9B0E16
 COLOR_DARK = 0x1A0A0B
-TURN_SECONDS = 60
-AFK_LIMIT = 3
+TURN_SECONDS = 60   # thời gian mỗi lượt
+HURRY_AFTER = 30    # sau chừng này giây, người đang chờ được bấm "Bỏ lượt" người đang treo
+AFK_LIMIT = 2       # treo/bị huỷ lượt chừng này lần liền -> bị xử THUA
 
 
 def gif_file(name: str, as_name: str | None = None) -> discord.File:
@@ -60,22 +61,39 @@ class GameSession:
         self.rng = random.Random()
         self.difficulty = difficulty if difficulty in DIFFICULTY else "thuong"
         self.tiers: dict[int, str] = {}
+        # Nhà Cái nhớ mặt người chơi: ai hay thắng nó thì nó nghiêm túc hơn
+        self.alert = 0
+        aggression = 0.5
+        if any(p.is_ai for p in players):
+            humans = [p for p in players if not p.is_ai]
+            profiles = [cog.stats.dealer_profile(p.id) for p in humans]
+            if profiles:
+                self.alert = max(pr.alert for pr in profiles)
+                aggression = sum(pr.aggression for pr in profiles) / len(profiles)
+        self.unsure: dict[int, list[int]] = {}  # pid -> [số lần ném đối thủ, tổng] khi chưa chắc màu
         for p in players:
             if p.is_ai and self.difficulty == "acmong":
                 p.max_hp += 1
                 p.hp = p.max_hp
                 p.bonus_items = 1
-            elif not p.is_ai:
+            if p.is_ai and self.alert >= 2:
+                p.bonus_items += 1
+            if p.is_ai and self.alert >= 3:
+                p.max_hp += 1
+                p.hp = p.max_hp
+            if not p.is_ai:
                 tid = cog.stats.title(p.id)
                 if tid in progress.TITLES:
                     p.title = progress.TITLES[tid].name
                     self.tiers[p.id] = progress.TITLES[tid].tier
         self.game = Game(players, rng=self.rng)
-        self.brain = DealerBrain(self.rng, level=self.difficulty) if any(p.is_ai for p in players) else None
+        self.brain = DealerBrain(self.rng, level=self.difficulty, alert=self.alert,
+                                 aggression=aggression) if any(p.is_ai for p in players) else None
         self.message: discord.Message | None = None
         self.lock = asyncio.Lock()
         self.busy = False
         self.deadline = 0.0
+        self.turn_started = 0.0
         self.timer: asyncio.Task | None = None
         self.ai_task: asyncio.Task | None = None
         self.banner = ""
@@ -137,7 +155,8 @@ class GameSession:
         if self.quote:
             parts.append(f"\n{self.E('br_dealer')} *“{self.quote}”*")
         if show_timer and not g.ended and not self.busy and not g.current.is_ai and self.deadline:
-            parts.append(f"\n⏳ {g.current.name} phải quyết định <t:{int(self.deadline)}:R>")
+            parts.append(f"\n⏳ {g.current.name} phải quyết định <t:{int(self.deadline)}:R> — không thì lượt bị huỷ"
+                         f" (sau <t:{int(self.turn_started + HURRY_AFTER + g.time_bonus)}:R> người khác có thể bỏ lượt)")
         e = discord.Embed(title=title, description="\n".join(parts)[:4000], color=color)
         for p in g.players:
             mark = "▶ " if (p is g.current and not g.ended) else ""
@@ -145,7 +164,8 @@ class GameSession:
                 mark = "💀 "
             elif p.skip_turns:
                 mark += "⛓️ "
-            role = f" (Nhà Cái · {DIFFICULTY[self.difficulty][0]})" if p.is_ai else (f" · {p.title}" if p.title else "")
+            role = f" (Nhà Cái · {DIFFICULTY[self.difficulty][0]}" + (f" · {ALERT_NAMES[self.alert]}" if self.alert else "") + ")" \
+                if p.is_ai else (f" · {p.title}" if p.title else "")
             guards = (self.E("br_amulet") if p.shield else "") + (self.E("br_mirror") if p.mirror else "")
             e.add_field(name=f"{mark}{p.name}{role}"[:256],
                         value=f"{self.hp_bar(p)} {guards}\n{self.items_str(p)}"[:1024], inline=True)
@@ -208,7 +228,10 @@ class GameSession:
     # ------------------------------------------------------------ flow
     async def start(self) -> None:
         await self._load_avatars()
-        self.quote = line("nightmare_greet" if self.difficulty == "acmong" and self.brain else "greet", self.rng)
+        if self.brain and self.alert:
+            self.quote = line("remember", self.rng)
+        else:
+            self.quote = line("nightmare_greet" if self.difficulty == "acmong" and self.brain else "greet", self.rng)
         self.set_music("theme")
         names = ", ".join(f"**{p.name}**" for p in self.game.players if not p.is_ai)
         async with self.lock:
@@ -272,7 +295,8 @@ class GameSession:
                 return  # Nhà Cái đang đi rồi
             self.ai_task = asyncio.create_task(self.ai_turn())
             return
-        self.deadline = time.time() + TURN_SECONDS + g.time_bonus
+        self.turn_started = time.time()
+        self.deadline = self.turn_started + TURN_SECONDS + g.time_bonus
         if p.hp == 1 and self.rng.random() < 0.6:
             self.quote = line("low_hp", self.rng)
         mention = f"<@{p.id}>"
@@ -298,17 +322,43 @@ class GameSession:
                 if self.busy:  # đang dùng vật phẩm -> đợi xong rồi xử
                     await asyncio.sleep(1)
                     continue
-                p = self.game.current
-                self.afk[p.id] = self.afk.get(p.id, 0) + 1
-                if self.afk[p.id] >= AFK_LIMIT:
-                    self.banner = f"💤 {p.name} bỏ lượt {AFK_LIMIT} lần liền — bị mời ra khỏi bàn."
-                    await self.surrender(p.id, from_timer=True)
+                if await self.skip_turn(pid, turn_no):
                     return
-                self.quote = line("timeout", self.rng)
-                await self.do_flip(p.id, p.id, from_timer=True)
+                if self.busy:
+                    await asyncio.sleep(1)
+                    continue
                 return
         except asyncio.CancelledError:
             pass
+
+    async def skip_turn(self, pid: int, turn_no: int, by: str | None = None) -> bool:
+        """Huỷ lượt của người đang treo; treo AFK_LIMIT lần liền thì bị xử thua."""
+        async with self.lock:
+            g = self.game
+            if g.ended or self.closed or self.busy or g.turn_count != turn_no or g.current.id != pid:
+                return False
+            p = g.current
+            self.afk[pid] = self.afk.get(pid, 0) + 1
+            who = f" (**{by}** bấm bỏ lượt)" if by else ""
+            if self.afk[pid] >= AFK_LIMIT:
+                self.banner = f"⚖️ **{p.name}** treo quá lâu ({AFK_LIMIT} lượt liền){who} — bị **xử THUA**."
+                self.quote = line("forfeit", self.rng)
+                idx = len(g.history)
+                g.surrender(pid)
+                g.history[idx] = f"⚖️ {p.name} treo quá lâu — bị xử thua."
+                self._stop_timer()
+                if g.ended:
+                    await self.finish()
+                else:
+                    await self._begin_turn()
+                return True
+            g.skip_turn(pid, "bị bỏ lượt vì treo" if by else "không ra quyết định")
+            self.banner = (f"⏭️ **{p.name}** không ra quyết định{who} — **lượt bị huỷ**, bài chuyển cho người kế tiếp.\n"
+                           f"⚠️ Treo thêm {AFK_LIMIT - self.afk[pid]} lượt nữa sẽ bị xử THUA.")
+            self.quote = line("timeout", self.rng)
+            self._stop_timer()
+            await self._begin_turn()
+            return True
 
     def _stop_timer(self) -> None:
         if self.timer and not self.timer.done() and self.timer is not asyncio.current_task():
@@ -323,6 +373,12 @@ class GameSession:
                 return
             if not from_timer:
                 self.afk[actor_id] = 0
+            actor_ = g.current
+            if not actor_.is_ai and not from_timer and g.known_next(actor_id) is None \
+                    and 0.3 <= g.red_probability(actor_id) <= 0.7:
+                u = self.unsure.setdefault(actor_id, [0, 0])
+                u[0] += int(target_id != actor_id)
+                u[1] += 1
             self._stop_timer()
             self.busy = True
             actor = g.current
@@ -548,7 +604,7 @@ async def give_rewards(self: GameSession, w: Player | None) -> None:
     g = self.game
     stats = self.cog.stats
     vs_dealer = any(p.is_ai for p in g.players)
-    mult = DIFFICULTY[self.difficulty][2] if vs_dealer else 1.0
+    mult = DIFFICULTY[self.difficulty][2] + 0.25 * self.alert if vs_dealer else 1.0
     humans = [p for p in g.players if not p.is_ai]
     lines: list[str] = []
     best: tuple[int, list[tuple[str, str]]] | None = None
@@ -563,6 +619,9 @@ async def give_rewards(self: GameSession, w: Player | None) -> None:
             items_used=p.items_used, surrendered=p.surrendered, coins=r.coins,
             flawless=won and p.hp == p.max_hp, clutch=won and p.hp == 1,
             nightmare=self.difficulty == "acmong")
+        if vs_dealer:
+            u = self.unsure.get(p.id, [0, 0])
+            stats.remember_vs_dealer(p.id, won, u[0], u[1])
         unlocked = progress.new_unlocks(new_stats, stats.owned_titles(p.id))
         for t in unlocked:
             stats.grant_title(p.id, p.name, t.id)
@@ -639,6 +698,31 @@ class TurnView(discord.ui.View):
             await it.response.send_message("Bạn không ngồi ở bàn này.", ephemeral=True)
             return
         await send_inventory(it, s)
+
+    @discord.ui.button(label="Bỏ lượt người đang treo", emoji="⏭️", style=discord.ButtonStyle.secondary, row=1)
+    async def hurry(self, it: discord.Interaction, _: discord.ui.Button) -> None:
+        s = self.s
+        g = s.game
+        if g.ended or s.closed:
+            await it.response.send_message("Ván này đã kết thúc.", ephemeral=True)
+            return
+        me = next((p for p in g.players if p.id == it.user.id), None)
+        if me is None or not me.alive:
+            await it.response.send_message("Chỉ người còn ngồi ở bàn mới bỏ lượt được.", ephemeral=True)
+            return
+        cur = g.current
+        if cur.id == me.id:
+            await it.response.send_message("Đang là lượt của bạn — hãy lật bài đi.", ephemeral=True)
+            return
+        if cur.is_ai or s.busy:
+            await it.response.send_message("Không có ai đang treo cả.", ephemeral=True)
+            return
+        wait = s.turn_started + HURRY_AFTER + g.time_bonus - time.time()
+        if wait > 0:
+            await it.response.send_message(f"Hãy cho **{cur.name}** thêm **{int(wait) + 1}s** suy nghĩ đã.", ephemeral=True)
+            return
+        await it.response.defer()
+        asyncio.create_task(s.skip_turn(cur.id, g.turn_count, by=me.name))
 
     @discord.ui.button(label="Diễn biến", emoji="📜", style=discord.ButtonStyle.secondary, row=0)
     async def history(self, it: discord.Interaction, _: discord.ui.Button) -> None:

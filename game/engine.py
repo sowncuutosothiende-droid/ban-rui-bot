@@ -590,6 +590,16 @@ class Game:
                 return q
         raise GameError("Không có đối thủ.")
 
+    def skip_turn(self, pid: int, reason: str = "không ra quyết định") -> None:
+        """Huỷ lượt của người đang treo: không lật lá nào, lượt chuyển cho người kế tiếp."""
+        if self.ended:
+            raise GameError("Ván đã kết thúc.")
+        p = self.current
+        if p.id != pid:
+            raise GameError("Không phải lượt của người này.")
+        self.log(f"⏭️ {p.name} {reason} — mất lượt.")
+        self._advance()
+
     def surrender(self, pid: int) -> bool:
         """Trả về True nếu việc đầu hàng làm thay đổi lượt hiện tại."""
         p = self.player(pid)
