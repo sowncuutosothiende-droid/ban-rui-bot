@@ -1,0 +1,42 @@
+{
+ "suspense.gif": {},
+ "reveal_red.gif": {
+  "impact": 1318,
+  "total": 5258
+ },
+ "reveal_red_tease.gif": {
+  "impact": 2658,
+  "total": 6598
+ },
+ "reveal_red_inverted.gif": {
+  "impact": 1868,
+  "total": 5808
+ },
+ "reveal_black.gif": {
+  "impact": 1318,
+  "total": 5118
+ },
+ "reveal_black_tease.gif": {
+  "impact": 2658,
+  "total": 6458
+ },
+ "reveal_black_inverted.gif": {
+  "impact": 1868,
+  "total": 5668
+ },
+ "item_lens.gif": {
+  "total": 2718
+ },
+ "item_pill.gif": {
+  "total": 2718
+ },
+ "item_radar.gif": {
+  "total": 2718
+ },
+ "item_mystery.gif": {
+  "total": 2718
+ },
+ "item_hourglass.gif": {
+  "total": 2718
+ }
+}

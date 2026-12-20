@@ -1,0 +1,607 @@
+"""Một ván chơi đang diễn ra trong một kênh: hoạt cảnh, nút bấm, hẹn giờ, lượt của Nhà Cái."""
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import logging
+import random
+import time
+from typing import TYPE_CHECKING, Awaitable, Callable
+
+import discord
+from PIL import Image
+
+from game.dealer import DEALER_ID, DealerBrain, line
+from game.engine import ITEM_INFO, Card, FlipResult, Game, GameError, Item, Player, RoundInfo
+from render import art
+
+from .voice import VoiceFx
+
+if TYPE_CHECKING:
+    from .cog import TableCog
+
+log = logging.getLogger("banrui.session")
+
+GIF_DIR = art.ROOT / "assets" / "gifs"
+GIF_META: dict[str, dict] = json.loads((GIF_DIR / "meta.json").read_text()) if (GIF_DIR / "meta.json").exists() else {}
+COLOR = 0x9B0E16
+COLOR_DARK = 0x1A0A0B
+TURN_SECONDS = 60
+AFK_LIMIT = 3
+
+
+def gif_file(name: str, as_name: str | None = None) -> discord.File:
+    return discord.File(GIF_DIR / name, filename=as_name or name)
+
+
+class GameSession:
+    def __init__(
+        self,
+        cog: "TableCog",
+        channel: discord.abc.Messageable,
+        players: list[Player],
+        members: dict[int, discord.abc.User],
+        *,
+        mode: str,
+        voice: VoiceFx | None = None,
+        on_end: Callable[[Player | None], Awaitable[None]] | None = None,
+        subtitle: str = "",
+    ) -> None:
+        self.cog = cog
+        self.channel = channel
+        self.members = members
+        self.mode = mode
+        self.voice = voice
+        self.on_end = on_end
+        self.subtitle = subtitle
+        self.rng = random.Random()
+        self.game = Game(players, rng=self.rng)
+        self.brain = DealerBrain(self.rng) if any(p.is_ai for p in players) else None
+        self.message: discord.Message | None = None
+        self.lock = asyncio.Lock()
+        self.busy = False
+        self.deadline = 0.0
+        self.timer: asyncio.Task | None = None
+        self.ai_task: asyncio.Task | None = None
+        self.banner = ""
+        self.quote = ""
+        self.afk: dict[int, int] = {}
+        self.avatars: dict[int, Image.Image] = {}
+        self.closed = False
+
+    # ------------------------------------------------------------ helpers
+    @property
+    def E(self):
+        return self.cog.emojis
+
+    def is_player(self, uid: int) -> bool:
+        return any(p.id == uid for p in self.game.players)
+
+    def sfx(self, name: str, delay: float = 0.0) -> None:
+        if not self.voice:
+            return
+        if delay:
+            asyncio.get_running_loop().call_later(delay, self.voice.play, name)
+        else:
+            self.voice.play(name)
+
+    async def _load_avatars(self) -> None:
+        for p in self.game.players:
+            m = self.members.get(p.id)
+            if not m or p.is_ai:
+                continue
+            try:
+                data = await m.display_avatar.replace(size=64, static_format="png").read()
+                self.avatars[p.id] = Image.open(io.BytesIO(data)).convert("RGBA")
+            except Exception:  # noqa: BLE001 — avatar chỉ để trang trí
+                pass
+
+    def hp_bar(self, p: Player) -> str:
+        return self.E("br_hp") * p.hp + self.E("br_hp_empty") * (p.max_hp - p.hp)
+
+    def items_str(self, p: Player) -> str:
+        return " ".join(self.E(f"br_{i.value}") for i in p.items) or "*trống*"
+
+    def build_embed(self, desc: str, image: str | None, *, color: int = COLOR, show_timer: bool = True) -> discord.Embed:
+        g = self.game
+        title = f"🩸 BÀN RỦI — Vòng {g.round_no}"
+        if self.subtitle:
+            title += f" · {self.subtitle}"
+        parts = [desc]
+        if self.quote:
+            parts.append(f"\n{self.E('br_dealer')} *“{self.quote}”*")
+        if show_timer and not g.ended and not self.busy and not g.current.is_ai and self.deadline:
+            parts.append(f"\n⏳ {g.current.name} phải quyết định <t:{int(self.deadline)}:R>")
+        e = discord.Embed(title=title, description="\n".join(parts)[:4000], color=color)
+        for p in g.players:
+            mark = "▶ " if (p is g.current and not g.ended) else ""
+            if not p.alive:
+                mark = "💀 "
+            elif p.skip_turns:
+                mark += "⛓️ "
+            role = " (Nhà Cái)" if p.is_ai else ""
+            e.add_field(name=f"{mark}{p.name}{role}"[:256], value=f"{self.hp_bar(p)}\n{self.items_str(p)}"[:1024], inline=True)
+        reds, blacks = g.remaining()
+        state = [f"{self.E('br_back')} **{len(g.deck)}** lá úp"]
+        if g.next_damage > 1:
+            state.append(f"{self.E('br_x2')} lá đỏ kế tiếp x{g.next_damage}")
+        if g.invert_next:
+            state.append(f"{self.E('br_invert')} lá kế tiếp bị đảo chiều")
+        e.add_field(name="Mặt bàn", value=" · ".join(state), inline=False)
+        hist = "\n".join(g.history[-5:]) or "—"
+        e.add_field(name="📜 Diễn biến", value=hist[-1024:], inline=False)
+        if image:
+            e.set_image(url=f"attachment://{image}")
+        e.set_footer(text="Lật bài cho mình: ĐEN thì được đi tiếp • Lật cho đối thủ: ĐỎ thì họ mất máu")
+        return e
+
+    async def board_file(self) -> discord.File:
+        g = self.game
+        seats = [
+            art.SeatView(p.name, p.hp, p.max_hp, [i.value for i in p.items], p.alive,
+                         p is g.current and not g.ended, p.is_ai, p.skip_turns, self.avatars.get(p.id))
+            for p in g.players
+        ]
+        view = art.BoardView(g.round_no, seats, len(g.deck), g.last_card.value if g.last_card else None,
+                             g.next_damage > 1, g.invert_next, self.banner[:60])
+        data = await asyncio.to_thread(art.render_board, view)
+        return discord.File(io.BytesIO(data), filename="board.png")
+
+    async def show(self, desc: str, file: discord.File | None, *, view: discord.ui.View | None = None,
+                   keep_files: bool = False, color: int = COLOR) -> None:
+        """Cập nhật tin nhắn bàn chơi. file=None + keep_files=True -> giữ ảnh đang hiển thị."""
+        image = file.filename if file else (self._current_image if keep_files else None)
+        embed = self.build_embed(desc, image, color=color)
+        kwargs: dict = {"embed": embed, "view": view}
+        if file is not None:
+            kwargs["attachments"] = [file]
+        elif not keep_files:
+            kwargs["attachments"] = []
+        try:
+            if self.message is None:
+                send_kw = {k: v for k, v in kwargs.items() if k != "attachments"}
+                if file is not None:
+                    send_kw["file"] = file
+                if view is None:
+                    send_kw.pop("view", None)
+                self.message = await self.channel.send(**send_kw)
+            else:
+                self.message = await self.message.edit(**kwargs)
+        except discord.HTTPException as exc:
+            log.warning("Không cập nhật được bàn chơi: %s", exc)
+        if file is not None:
+            self._current_image = file.filename
+
+    _current_image: str | None = None
+
+    # ------------------------------------------------------------ flow
+    async def start(self) -> None:
+        await self._load_avatars()
+        self.quote = line("greet", self.rng)
+        names = ", ".join(f"**{p.name}**" for p in self.game.players if not p.is_ai)
+        async with self.lock:
+            self.busy = True
+            await self.show(f"{self.E('br_dealer')} Nhà Cái mời {names} ngồi vào bàn...\n*Đèn treo chập chờn. Ai đó đóng cửa lại.*",
+                            gif_file("suspense.gif"), color=COLOR_DARK)
+            await asyncio.sleep(2.5)
+            info = self.game.start()
+            await self.round_intro(info)
+            await self._begin_turn()
+
+    async def round_intro(self, info: RoundInfo) -> None:
+        self.busy = True
+        self.quote = line("round", self.rng)
+        meta: dict = {}
+        data = await asyncio.to_thread(art.gif_round, info.reds, info.blacks, info.number, 14, meta)
+        dealt = []
+        for p in self.game.alive_players:
+            got = info.dealt.get(p.id) or []
+            if got:
+                dealt.append(f"{p.name}: " + " ".join(self.E(f"br_{i.value}") for i in got))
+        desc = (f"**VÒNG {info.number}** — Nhà Cái nạp **{info.reds}** {self.E('br_red')} ĐỎ và "
+                f"**{info.blacks}** {self.E('br_black')} ĐEN rồi xáo lên.\n*Nhớ kỹ đi. Sau đây chỉ còn mặt lưng.*")
+        if dealt:
+            desc += "\n\n🎒 **Vật phẩm được chia:**\n" + "\n".join(dealt)
+        self.sfx("shuffle", 1.2)
+        await self.show(desc, discord.File(io.BytesIO(data), filename="round.gif"))
+        await asyncio.sleep(meta.get("total", 4500) / 1000 + 0.6)
+
+    async def begin_turn(self) -> None:
+        async with self.lock:
+            await self._begin_turn()
+
+    async def _begin_turn(self) -> None:
+        """Dựng lượt mới. Phải được gọi khi đang giữ self.lock."""
+        if self.closed:
+            return
+        g = self.game
+        if g.ended:
+            await self.finish()
+            return
+        p = g.current
+        self.busy = False
+        if p.is_ai:
+            self.deadline = 0
+            if self.ai_task and not self.ai_task.done() and self.ai_task is not asyncio.current_task():
+                return  # Nhà Cái đang đi rồi
+            self.ai_task = asyncio.create_task(self.ai_turn())
+            return
+        self.deadline = time.time() + TURN_SECONDS + g.time_bonus
+        if p.hp == 1 and self.rng.random() < 0.6:
+            self.quote = line("low_hp", self.rng)
+        mention = f"<@{p.id}>"
+        desc = f"{self.banner}\n\n🎴 Tới lượt {mention}. Lật cho mình, hay hướng về kẻ khác?" if self.banner else f"🎴 Tới lượt {mention}."
+        self._restart_timer()
+        await self.show(desc, await self.board_file(), view=TurnView(self))
+
+    def _restart_timer(self) -> None:
+        if self.timer and not self.timer.done() and self.timer is not asyncio.current_task():
+            self.timer.cancel()
+        self.timer = asyncio.create_task(self._timer_loop(self.game.turn_count, self.game.current.id))
+
+    async def _timer_loop(self, turn_no: int, pid: int) -> None:
+        try:
+            while True:
+                left = self.deadline - time.time()
+                if left > 0:
+                    await asyncio.sleep(min(left, 5))
+                    continue
+                g = self.game
+                if g.turn_count != turn_no or g.current.id != pid or g.ended or self.closed:
+                    return
+                if self.busy:  # đang dùng vật phẩm -> đợi xong rồi xử
+                    await asyncio.sleep(1)
+                    continue
+                p = self.game.current
+                self.afk[p.id] = self.afk.get(p.id, 0) + 1
+                if self.afk[p.id] >= AFK_LIMIT:
+                    self.banner = f"💤 {p.name} bỏ lượt {AFK_LIMIT} lần liền — bị mời ra khỏi bàn."
+                    await self.surrender(p.id, from_timer=True)
+                    return
+                self.quote = line("timeout", self.rng)
+                await self.do_flip(p.id, p.id, from_timer=True)
+                return
+        except asyncio.CancelledError:
+            pass
+
+    def _stop_timer(self) -> None:
+        if self.timer and not self.timer.done() and self.timer is not asyncio.current_task():
+            self.timer.cancel()
+        self.timer = None
+
+    # ------------------------------------------------------------ flip
+    async def do_flip(self, actor_id: int, target_id: int, *, from_timer: bool = False) -> None:
+        async with self.lock:
+            g = self.game
+            if g.ended or self.busy or g.current.id != actor_id:
+                return
+            if not from_timer:
+                self.afk[actor_id] = 0
+            self._stop_timer()
+            self.busy = True
+            actor = g.current
+            target = g.player(target_id)
+            # đoán trước một chút để chọn giọng thoại khi hồi hộp
+            if actor.is_ai:
+                self.quote = line("dealer_self" if target is actor else "dealer_other", self.rng)
+            elif not from_timer:
+                self.quote = line("think", self.rng)
+            toward = "**chính mình**" if target is actor else f"**{target.name}**"
+            lead = "⌛ Hết giờ! Bàn tay run rẩy tự lật về **chính mình**..." if from_timer else \
+                f"{self.E('br_back')} **{actor.name}** rút lá trên cùng... và hướng nó về {toward}."
+            self.sfx("heartbeat")
+            await self.show(lead, gif_file("suspense.gif"))
+            await asyncio.sleep(2.0)
+
+            try:
+                res = g.flip(actor_id, target_id)
+            except GameError as exc:
+                self.busy = False
+                log.warning("flip lỗi: %s", exc)
+                await self._begin_turn()
+                return
+
+            # đoạn câu giờ thêm khi tình huống căng (đối tượng sắp chết)
+            if res.target.hp + res.damage <= 1 or self.rng.random() < 0.35:
+                await self.show(lead + "\n\n*Không ai dám thở...*", None, keep_files=True)
+                await asyncio.sleep(1.4)
+
+            await self.reveal(res, lead)
+            self.banner = self._result_text(res)
+            self._pick_reaction(res)
+            if res.game_over:
+                self.busy = False
+                await self.finish()
+                return
+            if res.round_over:
+                await self.round_intro(g.new_round())
+            self.busy = False
+            await self._begin_turn()
+
+    async def reveal(self, res: FlipResult, lead: str) -> None:
+        color = res.card.value
+        if res.inverted:
+            name = f"reveal_{color}_inverted.gif"
+        elif self.rng.random() < (0.55 if res.target.hp <= 1 else 0.25):
+            name = f"reveal_{color}_tease.gif"
+        else:
+            name = f"reveal_{color}.gif"
+        meta = GIF_META.get(name, {"impact": 1400, "total": 5000})
+        self.sfx("red" if res.card is Card.RED else "black", meta["impact"] / 1000)
+        await self.show(lead, gif_file(name, "reveal.gif"))
+        await asyncio.sleep(meta["impact"] / 1000 + 1.9)
+
+    def _result_text(self, r: FlipResult) -> str:
+        who = "chính mình" if r.target is r.actor else r.target.name
+        inv = f" {self.E('br_invert')} *(bị đảo chiều!)*" if r.inverted else ""
+        if r.card is Card.RED:
+            txt = f"{self.E('br_red')} **ĐỎ!**{inv} {r.actor.name} lật về {who} — **{r.target.name} mất {r.damage} ❤**"
+            if r.eliminated:
+                txt += f"\n{self.E('br_skull')} **{r.target.name} gục xuống bàn.**"
+        else:
+            txt = f"{self.E('br_black')} **ĐEN.**{inv} {r.actor.name} lật về {who} — không có gì xảy ra"
+            if r.extra_turn:
+                txt += f".\n🔁 **{r.actor.name} được đi tiếp!**"
+        return txt
+
+    def _pick_reaction(self, r: FlipResult) -> None:
+        if r.card is Card.RED:
+            self.quote = line("dealer_hit" if r.target.is_ai else "player_hit", self.rng)
+        else:
+            self.quote = line("blank", self.rng)
+
+    # ------------------------------------------------------------ items
+    async def use_item(self, uid: int, item: Item) -> tuple[bool, str]:
+        """Trả (ok, thông điệp riêng cho người dùng)."""
+        async with self.lock:
+            g = self.game
+            if g.ended or self.busy:
+                return False, "Bàn đang bận, đợi chút."
+            if g.current.id != uid:
+                return False, "Chưa tới lượt bạn."
+            try:
+                res = g.use_item(uid, item)
+            except GameError as exc:
+                return False, str(exc)
+            self.afk[uid] = 0
+            p = g.player(uid)
+            if item is Item.HOURGLASS and not p.is_ai:
+                self.deadline += 30
+            self.quote = line("dealer_item" if p.is_ai else "player_item", self.rng)
+            await self._item_anim(item, res.public)
+            self.banner = res.public
+            if not p.is_ai:
+                await self.show(f"{res.public}\n\n🎴 Vẫn là lượt của <@{uid}>.", await self.board_file(), view=TurnView(self))
+            return True, res.private or res.public
+
+    async def _item_anim(self, item: Item, text: str) -> None:
+        was_busy = self.busy
+        self.busy = True
+        self.sfx("item")
+        name = f"item_{item.value}.gif"
+        await self.show(text, gif_file(name, "item.gif"))
+        await asyncio.sleep(min(GIF_META.get(name, {}).get("total", 2000) / 1000, 2.4))
+        self.busy = was_busy
+
+    # ------------------------------------------------------------ AI
+    async def ai_turn(self) -> None:
+        g = self.game
+        me = g.current
+        assert self.brain is not None
+        await asyncio.sleep(1.0)
+        async with self.lock:
+            if g.ended or g.current is not me or self.closed:
+                return
+            self.quote = line("think", self.rng)
+            self.busy = True
+            await self.show(f"{self.banner}\n\n{self.E('br_dealer')} **Nhà Cái** đang nhìn xấp bài...", await self.board_file())
+            await asyncio.sleep(self.rng.uniform(1.5, 2.8))
+            self.busy = False
+        for _ in range(10):
+            if g.ended or g.current is not me or self.closed:
+                return
+            kind, arg = self.brain.next_action(g, me)
+            if kind == "item":
+                ok, _ = await self.use_item(me.id, arg)  # type: ignore[arg-type]
+                if ok:
+                    await self.show(f"{self.banner}\n\n{self.E('br_dealer')} *Nhà Cái mỉm cười như thể vừa biết điều gì đó...*",
+                                    await self.board_file())
+                    await asyncio.sleep(1.2)
+                continue
+            await self.do_flip(me.id, int(arg))  # type: ignore[arg-type]
+            return
+        # an toàn: nếu AI quẩn quanh thì tự lật về đối thủ
+        if not g.ended and g.current is me:
+            await self.do_flip(me.id, g.opponents(me.id)[0].id)
+
+    # ------------------------------------------------------------ end
+    async def surrender(self, uid: int, *, from_timer: bool = False) -> bool:
+        async with self.lock:
+            g = self.game
+            if g.ended:
+                return False
+            try:
+                was_turn = g.surrender(uid)
+            except GameError:
+                return False
+            if not from_timer:
+                self.banner = f"🏳️ **{g.player(uid).name}** đầu hàng và rời khỏi bàn."
+            self.quote = line("surrender", self.rng)
+            if g.ended:
+                self.busy = False
+                await self.finish()
+                return True
+            if was_turn:
+                self._stop_timer()
+                await self._begin_turn()
+            else:
+                human_turn = not g.current.is_ai
+                await self.show(self.banner + (f"\n\n🎴 Vẫn là lượt của <@{g.current.id}>." if human_turn else ""),
+                                await self.board_file(), view=TurnView(self) if human_turn else None)
+        return True
+
+    async def finish(self) -> None:
+        if self.closed:
+            return
+        self.closed = True
+        self._stop_timer()
+        g = self.game
+        w = g.winner
+        dealer_won = bool(w and w.is_ai)
+        if dealer_won:
+            title, sub = "NHÀ CÁI THẮNG", "Ghế lại trống..."
+            self.quote = line("dealer_win", self.rng)
+        elif w:
+            title, sub = "CHIẾN THẮNG", f"{w.name} đứng dậy khỏi bàn"
+            self.quote = line("dealer_lose" if self.brain else "pvp_win", self.rng)
+        else:
+            title, sub = "KHÔNG AI SỐNG SÓT", "Bàn chìm vào bóng tối"
+        self.sfx("win" if w and not dealer_won else "red")
+        data = await asyncio.to_thread(art.gif_ending, title, sub, dealer_won)
+        summary = []
+        for p in g.players:
+            crown = self.E("br_crown") if p is w else (self.E("br_skull") if not p.alive else "")
+            summary.append(f"{crown} **{p.name}** — gây {p.reds_dealt} 🟥 · trúng {p.reds_taken} 🟥 · dùng {p.items_used} 🎒")
+        desc = f"{self.banner}\n\n## {title}\n" + "\n".join(summary)
+        await self.show(desc, discord.File(io.BytesIO(data), filename="end.gif"), color=0xD4A017 if w and not dealer_won else COLOR)
+        vs_dealer = any(p.is_ai for p in g.players)
+        for p in g.players:
+            if p.is_ai:
+                continue
+            self.cog.stats.record_game(p.id, p.name, won=p is w, vs_dealer=vs_dealer, reds_dealt=p.reds_dealt,
+                                       reds_taken=p.reds_taken, items_used=p.items_used, surrendered=p.surrendered)
+        if self.voice and not self.on_end:
+            await asyncio.sleep(2)
+            await self.voice.close()
+        self.cog.session_closed(self)
+        if self.on_end:
+            await self.on_end(w)
+
+
+# ================================================================ views
+class TurnView(discord.ui.View):
+    def __init__(self, s: GameSession) -> None:
+        super().__init__(timeout=None)
+        self.s = s
+        E = s.cog.emojis
+        self.flip_self.emoji = E.partial("br_back")
+        self.flip_other.emoji = E.partial("br_red")
+        self.items.emoji = E.partial("br_mystery")
+
+    async def _guard(self, it: discord.Interaction) -> bool:
+        s = self.s
+        if s.game.ended or s.closed:
+            await it.response.send_message("Ván này đã kết thúc.", ephemeral=True)
+            return False
+        if not s.is_player(it.user.id):
+            await it.response.send_message("Bạn không ngồi ở bàn này. Ngồi xem thôi nhé.", ephemeral=True)
+            return False
+        if s.busy:
+            await it.response.send_message("Bài đang được lật, chờ chút...", ephemeral=True)
+            return False
+        if s.game.current.id != it.user.id:
+            await it.response.send_message("Chưa tới lượt bạn.", ephemeral=True)
+            return False
+        return True
+
+    @discord.ui.button(label="Lật cho mình", style=discord.ButtonStyle.secondary, row=0)
+    async def flip_self(self, it: discord.Interaction, _: discord.ui.Button) -> None:
+        if not await self._guard(it):
+            return
+        await it.response.defer()
+        asyncio.create_task(self.s.do_flip(it.user.id, it.user.id))
+
+    @discord.ui.button(label="Lật cho đối thủ", style=discord.ButtonStyle.danger, row=0)
+    async def flip_other(self, it: discord.Interaction, _: discord.ui.Button) -> None:
+        if not await self._guard(it):
+            return
+        opps = self.s.game.opponents(it.user.id)
+        if len(opps) == 1:
+            await it.response.defer()
+            asyncio.create_task(self.s.do_flip(it.user.id, opps[0].id))
+            return
+        await it.response.send_message("Hướng lá bài về ai?", view=TargetView(self.s, it.user.id), ephemeral=True)
+
+    @discord.ui.button(label="Vật phẩm", style=discord.ButtonStyle.primary, row=0)
+    async def items(self, it: discord.Interaction, _: discord.ui.Button) -> None:
+        s = self.s
+        if not s.is_player(it.user.id):
+            await it.response.send_message("Bạn không ngồi ở bàn này.", ephemeral=True)
+            return
+        await send_inventory(it, s)
+
+    @discord.ui.button(label="Diễn biến", emoji="📜", style=discord.ButtonStyle.secondary, row=0)
+    async def history(self, it: discord.Interaction, _: discord.ui.Button) -> None:
+        text = "\n".join(self.s.game.history[-25:]) or "Chưa có gì."
+        await it.response.send_message(embed=discord.Embed(title="📜 Diễn biến ván đấu", description=text[-4000:], color=COLOR_DARK), ephemeral=True)
+
+
+class TargetView(discord.ui.View):
+    def __init__(self, s: GameSession, uid: int) -> None:
+        super().__init__(timeout=45)
+        self.s = s
+        self.uid = uid
+        opts = [discord.SelectOption(label=f"{o.name} ({o.hp}❤)", value=str(o.id)) for o in s.game.opponents(uid)]
+        sel = discord.ui.Select(placeholder="Chọn đối thủ...", options=opts)
+        sel.callback = self.pick  # type: ignore[method-assign]
+        self.sel = sel
+        self.add_item(sel)
+
+    async def pick(self, it: discord.Interaction) -> None:
+        s = self.s
+        if s.game.current.id != self.uid or s.busy or s.game.ended:
+            await it.response.edit_message(content="Đã quá muộn.", view=None)
+            return
+        await it.response.edit_message(content="🎯 Đã chọn. Nín thở...", view=None)
+        asyncio.create_task(s.do_flip(self.uid, int(self.sel.values[0])))
+
+
+class InventoryView(discord.ui.View):
+    def __init__(self, s: GameSession, uid: int) -> None:
+        super().__init__(timeout=90)
+        self.s = s
+        self.uid = uid
+        p = s.game.player(uid)
+        my_turn = s.game.current.id == uid and not s.game.ended
+        counts: dict[Item, int] = {}
+        for i in p.items:
+            counts[i] = counts.get(i, 0) + 1
+        for item, n in counts.items():
+            _, name, _ = ITEM_INFO[item]
+            b = discord.ui.Button(label=f"{name} x{n}", emoji=s.cog.emojis.partial(f"br_{item.value}"),
+                                  style=discord.ButtonStyle.secondary, disabled=not my_turn)
+            b.callback = self._make(item)  # type: ignore[method-assign]
+            self.add_item(b)
+
+    def _make(self, item: Item):
+        async def cb(it: discord.Interaction) -> None:
+            await it.response.defer(ephemeral=True, thinking=True)
+            ok, msg = await self.s.use_item(self.uid, item)
+            icon = ITEM_INFO[item][0]
+            await it.followup.send(f"{icon} {msg}" if ok else f"⚠️ {msg}", ephemeral=True)
+        return cb
+
+
+def inventory_embed(s: GameSession, uid: int) -> discord.Embed:
+    p = s.game.player(uid)
+    E = s.cog.emojis
+    e = discord.Embed(title="🎒 Kho vật phẩm", color=COLOR_DARK)
+    if not p.items:
+        e.description = "Túi trống rỗng. Vòng sau Nhà Cái sẽ chia thêm."
+    for item in dict.fromkeys(p.items):
+        _, name, desc = ITEM_INFO[item]
+        e.add_field(name=f"{name} x{p.items.count(item)}", value=f"{E(f'br_{item.value}')} {desc}", inline=False)
+    known = s.game.known_next(uid)
+    if known is not None:
+        e.add_field(name="👁 Bạn biết", value=f"Lá kế tiếp sẽ là **{known.label}**.", inline=False)
+    if s.game.current.id != uid:
+        e.set_footer(text="Chỉ dùng được vật phẩm trong lượt của bạn.")
+    return e
+
+
+async def send_inventory(it: discord.Interaction, s: GameSession) -> None:
+    await it.response.send_message(embed=inventory_embed(s, it.user.id), view=InventoryView(s, it.user.id), ephemeral=True)
+
+
+__all__ = ["GameSession", "send_inventory", "inventory_embed", "DEALER_ID"]

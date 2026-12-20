@@ -1,0 +1,414 @@
+"""Lệnh /br: tạo phòng, vào phòng, bắt đầu, kho đồ, trạng thái, đầu hàng, thống kê."""
+from __future__ import annotations
+
+import asyncio
+import logging
+import random
+from dataclasses import dataclass, field
+
+import discord
+from discord import app_commands
+from discord.ext import commands
+
+from game.dealer import DEALER_ID, DEALER_NAME, line
+from game.engine import ITEM_INFO, Player
+from game.tournament import Tournament
+from storage.stats import StatsDB
+
+from .emojis import EmojiBank
+from .session import COLOR, COLOR_DARK, GameSession, send_inventory
+from .voice import VoiceFx
+
+log = logging.getLogger("banrui.cog")
+
+# chế độ: (tối thiểu, tối đa, máu mặc định, tên hiển thị)
+MODES = {
+    "pvp": (2, 2, 4, "⚔️ PvP 1 đấu 1"),
+    "multi": (2, 4, 3, "👥 Nhiều người (2–4)"),
+    "solo": (1, 1, 4, "🎩 Solo với Nhà Cái"),
+    "tournament": (2, 8, 3, "🏆 Giải đấu loại trực tiếp"),
+}
+LOBBY_TIMEOUT = 600
+
+
+@dataclass
+class Lobby:
+    channel_id: int
+    host: discord.abc.User
+    mode: str
+    hp: int
+    sound: bool
+    players: list[discord.abc.User] = field(default_factory=list)
+    message: discord.Message | None = None
+    expire_task: asyncio.Task | None = None
+
+    @property
+    def limits(self) -> tuple[int, int]:
+        lo, hi, _, _ = MODES[self.mode]
+        return lo, hi
+
+
+class TournamentRun:
+    def __init__(self, cog: "TableCog", channel: discord.abc.Messageable, members: dict[int, discord.abc.User],
+                 hp: int, voice: VoiceFx | None) -> None:
+        self.cog = cog
+        self.channel = channel
+        self.members = members
+        self.hp = hp
+        self.voice = voice
+        self.tour = Tournament([(uid, m.display_name) for uid, m in members.items()])
+        self.match = None
+        self.session: GameSession | None = None
+
+    def bracket_embed(self, title: str) -> discord.Embed:
+        e = discord.Embed(title=f"🏆 {title}", description=self.tour.bracket_text()[:4000], color=COLOR_DARK)
+        e.set_thumbnail(url="attachment://crown.png")
+        return e
+
+    async def advance(self) -> None:
+        m = self.tour.next_match()
+        if m is None:
+            await self.crown()
+            return
+        self.match = m
+        e = self.bracket_embed("BẢNG ĐẤU")
+        e.add_field(name="Trận kế tiếp", value=f"**{m.a[1]}** ⚔️ **{m.b[1]}**  — bắt đầu sau vài giây...")
+        await self.channel.send(embed=e, file=self.cog.emoji_file("br_crown", "crown.png"))
+        await asyncio.sleep(5)
+        players = [Player(m.a[0], m.a[1], self.hp), Player(m.b[0], m.b[1], self.hp)]  # type: ignore[index]
+        rnd_no = len(self.tour.rounds)
+        names = {1: "Chung kết", 2: "Bán kết", 4: "Tứ kết"}
+        sub = names.get(len(self.tour.current_round), f"Vòng {rnd_no}")
+        self.session = GameSession(self.cog, self.channel, players, self.members, mode="tournament",
+                                   voice=self.voice, on_end=self.match_done, subtitle=sub)
+        self.cog.sessions[self.channel.id] = self.session  # type: ignore[attr-defined]
+        await self.session.start()
+
+    async def match_done(self, winner: Player | None) -> None:
+        if self.match is not None:
+            wid = winner.id if winner else self.match.a[0]
+            self.tour.report(self.match, wid)
+        self.session = None
+        await asyncio.sleep(4)
+        await self.advance()
+
+    async def crown(self) -> None:
+        champ = self.tour.champion
+        self.cog.tournaments.pop(self.channel.id, None)  # type: ignore[attr-defined]
+        if self.voice:
+            await self.voice.close()
+        e = self.bracket_embed("GIẢI ĐẤU KẾT THÚC")
+        if champ:
+            self.cog.stats.record_tournament(champ[0], champ[1])
+            e.add_field(name="Nhà vô địch", value=f"{self.cog.emojis('br_crown')} <@{champ[0]}> — người duy nhất Nhà Cái phải cúi chào.")
+        else:
+            e.add_field(name="Nhà vô địch", value="Không ai. Bàn thắng tất cả.")
+        await self.channel.send(embed=e, file=self.cog.emoji_file("br_crown", "crown.png"))
+
+
+class LobbyView(discord.ui.View):
+    def __init__(self, cog: "TableCog", lobby: Lobby) -> None:
+        super().__init__(timeout=LOBBY_TIMEOUT)
+        self.cog = cog
+        self.lobby = lobby
+
+    @discord.ui.button(label="Vào bàn", emoji="🪑", style=discord.ButtonStyle.success)
+    async def join(self, it: discord.Interaction, _: discord.ui.Button) -> None:
+        msg = await self.cog.lobby_join(self.lobby, it.user)
+        await it.response.send_message(msg, ephemeral=True)
+
+    @discord.ui.button(label="Rời bàn", emoji="🚪", style=discord.ButtonStyle.secondary)
+    async def leave(self, it: discord.Interaction, _: discord.ui.Button) -> None:
+        msg = await self.cog.lobby_leave(self.lobby, it.user)
+        await it.response.send_message(msg, ephemeral=True)
+
+    @discord.ui.button(label="Bắt đầu", emoji="🩸", style=discord.ButtonStyle.danger)
+    async def start(self, it: discord.Interaction, _: discord.ui.Button) -> None:
+        err = await self.cog.lobby_start(self.lobby, it.user)
+        if err:
+            await it.response.send_message(err, ephemeral=True)
+        else:
+            await it.response.send_message("Cửa đã khoá. Ván đấu bắt đầu.", ephemeral=True)
+
+
+class TableCog(commands.Cog):
+    br = app_commands.Group(name="br", description="BÀN RỦI — trò chơi xác suất với Nhà Cái")
+
+    def __init__(self, bot: commands.Bot, emojis: EmojiBank, stats: StatsDB) -> None:
+        self.bot = bot
+        self.emojis = emojis
+        self.stats = stats
+        self.lobbies: dict[int, Lobby] = {}
+        self.sessions: dict[int, GameSession] = {}
+        self.tournaments: dict[int, TournamentRun] = {}
+
+    # ------------------------------------------------------------ helpers
+    def emoji_file(self, name: str, filename: str) -> discord.File:
+        from bot.emojis import EMOJI_DIR
+        return discord.File(EMOJI_DIR / f"{name}.png", filename=filename)
+
+    def busy_here(self, channel_id: int) -> str | None:
+        if channel_id in self.sessions or channel_id in self.tournaments:
+            return "Kênh này đang có ván đấu. Dùng `/br status` để xem."
+        if channel_id in self.lobbies:
+            return "Kênh này đã có phòng chờ. Dùng `/br join` để vào."
+        return None
+
+    def session_closed(self, s: GameSession) -> None:
+        for cid, sess in list(self.sessions.items()):
+            if sess is s:
+                del self.sessions[cid]
+
+    def lobby_embed(self, lobby: Lobby) -> discord.Embed:
+        lo, hi = lobby.limits
+        name = MODES[lobby.mode][3]
+        seats = "\n".join(f"🪑 {u.mention}" + (" *(chủ phòng)*" if u.id == lobby.host.id else "") for u in lobby.players)
+        e = discord.Embed(
+            title="🩸 BÀN RỦI — Phòng chờ",
+            description=(f"{self.emojis('br_dealer')} *“{line('greet')}”*\n\n"
+                         f"**Chế độ:** {name}\n**Sinh lực:** {self.emojis('br_hp') * lobby.hp}\n"
+                         f"**Âm thanh voice:** {'bật 🔊' if lobby.sound else 'tắt'}\n\n"
+                         f"**Ghế ({len(lobby.players)}/{hi}):**\n{seats or '—'}"),
+            color=COLOR,
+        )
+        e.set_thumbnail(url="attachment://dealer.png")
+        e.set_footer(text=f"Cần tối thiểu {lo} người • Chủ phòng bấm Bắt đầu • Phòng tự huỷ sau 10 phút")
+        return e
+
+    async def refresh_lobby(self, lobby: Lobby) -> None:
+        if lobby.message:
+            try:
+                await lobby.message.edit(embed=self.lobby_embed(lobby))
+            except discord.HTTPException:
+                pass
+
+    async def lobby_join(self, lobby: Lobby, user: discord.abc.User) -> str:
+        if self.lobbies.get(lobby.channel_id) is not lobby:
+            return "Phòng này không còn nữa."
+        if any(u.id == user.id for u in lobby.players):
+            return "Bạn đã ngồi sẵn rồi."
+        if len(lobby.players) >= lobby.limits[1]:
+            return "Bàn đã kín ghế."
+        lobby.players.append(user)
+        await self.refresh_lobby(lobby)
+        return "🪑 Bạn đã ngồi vào bàn. Đừng nhìn vào mắt Nhà Cái."
+
+    async def lobby_leave(self, lobby: Lobby, user: discord.abc.User) -> str:
+        if self.lobbies.get(lobby.channel_id) is not lobby:
+            return "Phòng này không còn nữa."
+        if user.id == lobby.host.id:
+            await self.cancel_lobby(lobby, "Chủ phòng đã rời đi. Phòng bị huỷ.")
+            return "Bạn đã huỷ phòng."
+        lobby.players = [u for u in lobby.players if u.id != user.id]
+        await self.refresh_lobby(lobby)
+        return "🚪 Bạn đã rời bàn."
+
+    async def cancel_lobby(self, lobby: Lobby, reason: str) -> None:
+        self.lobbies.pop(lobby.channel_id, None)
+        if lobby.expire_task and lobby.expire_task is not asyncio.current_task():
+            lobby.expire_task.cancel()
+        if lobby.message:
+            try:
+                await lobby.message.edit(content=f"🕯️ {reason}", embed=None, view=None, attachments=[])
+            except discord.HTTPException:
+                pass
+
+    async def _expire(self, lobby: Lobby) -> None:
+        await asyncio.sleep(LOBBY_TIMEOUT)
+        if self.lobbies.get(lobby.channel_id) is lobby:
+            await self.cancel_lobby(lobby, "Không ai đến. Ngọn nến đã tắt, phòng bị huỷ.")
+
+    async def lobby_start(self, lobby: Lobby, user: discord.abc.User) -> str | None:
+        if self.lobbies.get(lobby.channel_id) is not lobby:
+            return "Phòng này không còn nữa."
+        if user.id != lobby.host.id:
+            return "Chỉ chủ phòng mới được bắt đầu."
+        lo, _ = lobby.limits
+        if len(lobby.players) < lo:
+            return f"Cần ít nhất {lo} người để bắt đầu."
+        self.lobbies.pop(lobby.channel_id, None)
+        if lobby.expire_task:
+            lobby.expire_task.cancel()
+        if lobby.message:
+            try:
+                await lobby.message.edit(view=None)
+            except discord.HTTPException:
+                pass
+        channel = self.bot.get_channel(lobby.channel_id) or await self.bot.fetch_channel(lobby.channel_id)
+        voice = await VoiceFx.connect(lobby.host) if lobby.sound else None
+        members = {u.id: u for u in lobby.players}
+        if lobby.mode == "tournament":
+            run = TournamentRun(self, channel, members, lobby.hp, voice)  # type: ignore[arg-type]
+            self.tournaments[lobby.channel_id] = run
+            asyncio.create_task(self._safe(run.advance(), lobby.channel_id))
+            return None
+        players = [Player(u.id, u.display_name, lobby.hp) for u in lobby.players]
+        if lobby.mode == "solo":
+            players.append(Player(DEALER_ID, DEALER_NAME, lobby.hp, is_ai=True))
+        random.shuffle(players)
+        s = GameSession(self, channel, players, members, mode=lobby.mode, voice=voice)  # type: ignore[arg-type]
+        self.sessions[lobby.channel_id] = s
+        asyncio.create_task(self._safe(s.start(), lobby.channel_id))
+        return None
+
+    async def _safe(self, coro, channel_id: int) -> None:
+        try:
+            await coro
+        except Exception:
+            log.exception("Ván đấu ở kênh %s gặp lỗi", channel_id)
+            self.sessions.pop(channel_id, None)
+            self.tournaments.pop(channel_id, None)
+
+    def find_session(self, it: discord.Interaction) -> GameSession | None:
+        return self.sessions.get(it.channel_id or 0)
+
+    # ------------------------------------------------------------ commands
+    @br.command(name="create", description="Tạo phòng chơi mới trong kênh này")
+    @app_commands.describe(che_do="Chế độ chơi", mau="Số sinh lực mỗi người (2–6)", am_thanh="Bot vào kênh voice của bạn để phát hiệu ứng âm thanh")
+    @app_commands.choices(che_do=[app_commands.Choice(name=v[3], value=k) for k, v in MODES.items()])
+    async def create(self, it: discord.Interaction, che_do: app_commands.Choice[str], mau: app_commands.Range[int, 2, 6] | None = None,
+                     am_thanh: bool = False) -> None:
+        if it.channel_id is None:
+            return
+        err = self.busy_here(it.channel_id)
+        if err:
+            await it.response.send_message(err, ephemeral=True)
+            return
+        mode = che_do.value
+        lobby = Lobby(it.channel_id, it.user, mode, mau or MODES[mode][2], am_thanh, [it.user])
+        self.lobbies[it.channel_id] = lobby
+        if mode == "solo":
+            await it.response.send_message(f"{self.emojis('br_dealer')} *Nhà Cái kéo ghế đối diện cho bạn...*")
+            lobby.message = None
+            err2 = await self.lobby_start(lobby, it.user)
+            if err2:
+                await it.followup.send(err2, ephemeral=True)
+            return
+        await it.response.send_message(embed=self.lobby_embed(lobby), view=LobbyView(self, lobby),
+                                       file=self.emoji_file("br_dealer", "dealer.png"))
+        msg = await it.original_response()
+        # tin nhắn webhook của interaction hết hạn sau 15 phút -> lấy bản tin nhắn kênh để sửa lâu dài
+        try:
+            lobby.message = await it.channel.fetch_message(msg.id)  # type: ignore[union-attr]
+        except discord.HTTPException:
+            lobby.message = msg
+        lobby.expire_task = asyncio.create_task(self._expire(lobby))
+
+    @br.command(name="join", description="Vào phòng chờ trong kênh này")
+    async def join(self, it: discord.Interaction) -> None:
+        lobby = self.lobbies.get(it.channel_id or 0)
+        if not lobby:
+            await it.response.send_message("Kênh này chưa có phòng. Tạo bằng `/br create`.", ephemeral=True)
+            return
+        await it.response.send_message(await self.lobby_join(lobby, it.user), ephemeral=True)
+
+    @br.command(name="leave", description="Rời phòng chờ (chủ phòng rời = huỷ phòng)")
+    async def leave(self, it: discord.Interaction) -> None:
+        lobby = self.lobbies.get(it.channel_id or 0)
+        if not lobby:
+            await it.response.send_message("Không có phòng chờ nào ở đây.", ephemeral=True)
+            return
+        await it.response.send_message(await self.lobby_leave(lobby, it.user), ephemeral=True)
+
+    @br.command(name="start", description="Bắt đầu ván (chỉ chủ phòng)")
+    async def start(self, it: discord.Interaction) -> None:
+        lobby = self.lobbies.get(it.channel_id or 0)
+        if not lobby:
+            await it.response.send_message("Không có phòng chờ nào ở đây.", ephemeral=True)
+            return
+        await it.response.defer(ephemeral=True)
+        err = await self.lobby_start(lobby, it.user)
+        await it.followup.send(err or "🩸 Cửa đã khoá. Ván đấu bắt đầu.", ephemeral=True)
+
+    @br.command(name="inventory", description="Xem và dùng vật phẩm của bạn")
+    async def inventory(self, it: discord.Interaction) -> None:
+        s = self.find_session(it)
+        if not s or not s.is_player(it.user.id):
+            await it.response.send_message("Bạn không ở trong ván nào tại kênh này.", ephemeral=True)
+            return
+        await send_inventory(it, s)
+
+    @br.command(name="status", description="Xem trạng thái bàn chơi")
+    async def status(self, it: discord.Interaction) -> None:
+        cid = it.channel_id or 0
+        s = self.sessions.get(cid)
+        if s:
+            await it.response.defer(ephemeral=True)
+            f = await s.board_file()
+            e = s.build_embed(s.banner or "Ván đang diễn ra.", "board.png", show_timer=True)
+            await it.followup.send(embed=e, file=f, ephemeral=True)
+            return
+        run = self.tournaments.get(cid)
+        if run:
+            await it.response.send_message(embed=run.bracket_embed("BẢNG ĐẤU"), file=self.emoji_file("br_crown", "crown.png"), ephemeral=True)
+            return
+        lobby = self.lobbies.get(cid)
+        if lobby:
+            await it.response.send_message(embed=self.lobby_embed(lobby), file=self.emoji_file("br_dealer", "dealer.png"), ephemeral=True)
+            return
+        await it.response.send_message("Bàn trống. Tạo ván bằng `/br create`.", ephemeral=True)
+
+    @br.command(name="surrender", description="Đầu hàng ván hiện tại")
+    async def surrender(self, it: discord.Interaction) -> None:
+        cid = it.channel_id or 0
+        s = self.sessions.get(cid)
+        run = self.tournaments.get(cid)
+        if s and s.is_player(it.user.id):
+            await it.response.send_message("🏳️ Bạn đặt lá bài xuống và đứng dậy...", ephemeral=True)
+            if not await s.surrender(it.user.id):
+                await it.followup.send("Bạn đã rời bàn từ trước rồi.", ephemeral=True)
+            return
+        if run and it.user.id in run.members:
+            run.tour.withdraw(it.user.id)
+            await it.response.send_message("🏳️ Bạn đã rút khỏi giải. Trận tiếp theo của bạn sẽ bị xử thua.", ephemeral=True)
+            return
+        await it.response.send_message("Bạn không ở trong ván nào tại kênh này.", ephemeral=True)
+
+    @br.command(name="stats", description="Thống kê người chơi + bảng xếp hạng")
+    @app_commands.describe(nguoi_choi="Xem thống kê của ai (bỏ trống = bạn)")
+    async def stats_cmd(self, it: discord.Interaction, nguoi_choi: discord.User | None = None) -> None:
+        user = nguoi_choi or it.user
+        st = self.stats.get(user.id)
+        e = discord.Embed(title=f"📊 Hồ sơ của {user.display_name}", color=COLOR)
+        e.set_thumbnail(url=user.display_avatar.url)
+        if not st or not st["games"]:
+            e.description = "Chưa từng ngồi vào bàn. Nhà Cái vẫn đang chờ."
+        else:
+            rate = st["wins"] / st["games"]
+            filled = round(rate * 10)
+            bar = self.emojis("br_hp") * filled + self.emojis("br_hp_empty") * (10 - filled)
+            e.description = f"**Tỉ lệ thắng:** {rate:.0%}\n{bar}"
+            e.add_field(name="Ván", value=f"{st['games']}  ({st['wins']}W / {st['losses']}L)")
+            e.add_field(name="Thắng Nhà Cái", value=str(st["dealer_wins"]))
+            e.add_field(name="Cúp giải đấu", value=f"{self.emojis('br_crown')} {st['tournaments_won']}")
+            e.add_field(name="Lá đỏ gây ra", value=f"{self.emojis('br_red')} {st['reds_dealt']}")
+            e.add_field(name="Lá đỏ dính phải", value=f"{self.emojis('br_skull')} {st['reds_taken']}")
+            e.add_field(name="Vật phẩm đã dùng", value=f"{self.emojis('br_mystery')} {st['items_used']}")
+        top = self.stats.top(5)
+        if top:
+            medals = ["🥇", "🥈", "🥉", "4.", "5."]
+            e.add_field(name="🏆 Bảng xếp hạng", inline=False, value="\n".join(
+                f"{medals[i]} **{r['name']}** — {r['wins']} thắng / {r['games']} ván" for i, r in enumerate(top)))
+        await it.response.send_message(embed=e)
+
+    @br.command(name="help", description="Luật chơi BÀN RỦI")
+    async def help(self, it: discord.Interaction) -> None:
+        E = self.emojis
+        e = discord.Embed(title="🩸 BÀN RỦI — Luật chơi", color=COLOR, description=(
+            f"Mỗi vòng, Nhà Cái nạp một xấp bài úp gồm {E('br_red')} **ĐỎ** (lời nguyền) và {E('br_black')} **ĐEN** (lá trống). "
+            "Số lượng mỗi màu được cho biết lúc nạp — rồi bài bị xáo.\n\n"
+            "Tới lượt, bạn lật lá trên cùng và **chọn hướng nó về ai**:\n"
+            f"• Về **đối thủ**: ĐỎ → họ mất {E('br_hp')}. ĐEN → không gì xảy ra, hết lượt.\n"
+            f"• Về **chính mình**: ĐỎ → bạn mất {E('br_hp')}. ĐEN → an toàn **và được đi tiếp**.\n\n"
+            "Hết bài → vòng mới, mỗi người nhận thêm 2 vật phẩm. Người cuối cùng còn sinh lực thắng.\n"
+            f"Mỗi lượt có {60}s; hết giờ bài tự lật về bạn. Bỏ lượt 3 lần liền sẽ bị mời ra."))
+        e.add_field(name="🎒 Vật phẩm", inline=False, value="\n".join(
+            f"{E(f'br_{k.value}')} **{name}** — {desc}" for k, (_, name, desc) in ITEM_INFO.items()))
+        e.add_field(name="🃏 Hiệu ứng lá bí ẩn", inline=False, value=(
+            "Lời nguyền kép (đỏ x2) · Đảo chiều (lá kế đổi màu) · Xáo lại · Xiềng xích (đối thủ mất lượt) · Cống nạp (cướp đồ)"))
+        e.set_thumbnail(url="attachment://dealer.png")
+        e.set_footer(text="Trò chơi xác suất giả tưởng. Không có tiền cược thật.")
+        await it.response.send_message(embed=e, file=self.emoji_file("br_dealer", "dealer.png"), ephemeral=True)
+
+
+__all__ = ["TableCog", "MODES"]
