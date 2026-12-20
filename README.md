@@ -41,6 +41,7 @@ File GIF luôn được đặt tên `reveal.gif`, nên nhìn tên file không đ
 2. Mở **OAuth2 → URL Generator**, chọn scope `bot` + `applications.commands` và các quyền:
    Send Messages, Embed Links, Attach Files, Use External Emojis, Read Message History
    (muốn có âm thanh thì thêm Connect + Speak). Mở link vừa tạo để mời bot vào server.
+   Ở tab **Bot**, bật **Message Content Intent** để dùng được lệnh tiền tố `tbr`.
 3. Cài và chạy:
    ```bash
    pip install -r requirements.txt
@@ -85,6 +86,30 @@ python main.py --resync-emojis        # upload lại emoji lên Discord
 ```
 
 ## Lệnh
+Có hai cách gõ, kết quả như nhau:
+- **Lệnh gạch chéo**: `/br create ...`
+- **Lệnh tiền tố `tbr`**: `tbr create pvp 5`, `tbr tao solo`, `tbr vao`, `tbr batdau`, `tbr do`, `tbr ff`...
+  Gõ `tbr` để xem hướng dẫn. Nhận cả `Tbr`, `TBR` và `t br`. Nhắc tên bot (`@BànRủi br ...`) cũng được.
+
+Đổi tiền tố bằng `PREFIX=` trong `.env`, để trống thì chỉ còn `/br`. Muốn dùng tiền tố phải bật
+**Message Content Intent**: Developer Portal → Bot → Privileged Gateway Intents.
+
+Với lệnh tiền tố, câu trả lời riêng tư như kho đồ hay trạng thái bàn được giấu sau nút **👁 Xem (chỉ mình bạn)**,
+nên không lộ kết quả Kính soi cho cả kênh.
+
+| Lệnh | Bí danh `tbr` | Chức năng |
+|---|---|---|
+| `create <pvp\|multi\|solo\|giai> [máu] [on]` | `tao` | Tạo phòng (`on` = bật âm thanh voice) |
+| `join` / `leave` | `vao` / `roi` | Vào / rời phòng |
+| `start` | `batdau` | Bắt đầu |
+| `inventory` | `do`, `inv`, `kho` | Kho đồ |
+| `status` | `st` | Trạng thái |
+| `surrender` | `dauhang`, `ff` | Đầu hàng |
+| `stats [@người]` | `tk` | Thống kê |
+| `help` | `luat` | Luật chơi |
+| `backupdb <backup\|list\|restore> [id]` | `backup` | Sao lưu dữ liệu |
+
+### Tham số lệnh gạch chéo
 | Lệnh | Chức năng |
 |---|---|
 | `/br create che_do mau am_thanh` | Tạo phòng: PvP, Nhiều người (2–4), Solo với Nhà Cái, Giải đấu (2–8) |
@@ -110,6 +135,7 @@ bot/session.py      một ván đang chạy: hoạt cảnh, nút bấm, hẹn gi
 bot/cog.py          lệnh /br, phòng chờ, giải đấu, thống kê
 storage/stats.py    SQLite (+ chụp / khôi phục snapshot)
 bot/backup.py       sao lưu database lên kênh Discord
+bot/prefix.py       lệnh tiền tố tbr (dùng lại logic của /br)
 tests/              test luật + giả lập Discord chạy trọn ván
 ```
 

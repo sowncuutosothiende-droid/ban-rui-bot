@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT))
 from bot.backup import DiscordBackup  # noqa: E402
 from bot.cog import TableCog  # noqa: E402
 from bot.emojis import EmojiBank, resync  # noqa: E402
+from bot.prefix import PrefixCog  # noqa: E402
 from storage.stats import StatsDB  # noqa: E402
 
 
@@ -31,9 +32,17 @@ def load_env(path: Path) -> None:
 
 class BanRuiBot(commands.Bot):
     def __init__(self) -> None:
-        intents = discord.Intents.default()  # không cần privileged intent
-        super().__init__(command_prefix=commands.when_mentioned, intents=intents,
-                         activity=discord.Game("/br create • Nhà Cái đang chờ"))
+        intents = discord.Intents.default()
+        # PREFIX rỗng = chỉ dùng /br và @bot. Có prefix thì cần bật Message Content Intent.
+        self.prefix = os.getenv("PREFIX", "t").strip()
+        intents.message_content = bool(self.prefix)
+        # nhận cả chữ thường và hoa (điện thoại hay tự viết hoa chữ đầu): tbr / Tbr / TBR
+        variants = sorted({self.prefix, self.prefix.lower(), self.prefix.upper()}, key=len, reverse=True)
+        prefix = commands.when_mentioned_or(*variants) if self.prefix else commands.when_mentioned
+        shown = f"{self.prefix}br" if self.prefix else "/br"
+        super().__init__(command_prefix=prefix, intents=intents, help_command=None, case_insensitive=True,
+                         strip_after_prefix=True,  # cho phép cả "t br ..."
+                         activity=discord.Game(f"{shown} • Nhà Cái đang chờ"))
         self.emoji_bank = EmojiBank()
         self.stats = StatsDB(os.getenv("STATS_DB", str(ROOT / "stats.db")))
         self.backup: DiscordBackup | None = None
@@ -49,7 +58,9 @@ class BanRuiBot(commands.Bot):
         else:
             await self.emoji_bank.sync(self)
         await self.setup_backup()
-        await self.add_cog(TableCog(self, self.emoji_bank, self.stats, self.backup))
+        table = TableCog(self, self.emoji_bank, self.stats, self.backup)
+        await self.add_cog(table)
+        await self.add_cog(PrefixCog(self, table, self.prefix or "@bot "))
         guild_id = os.getenv("GUILD_ID")
         if guild_id:  # đồng bộ ngay lập tức cho 1 server để test
             g = discord.Object(int(guild_id))
@@ -92,7 +103,12 @@ def main() -> None:
         gen.sounds()
     discord.utils.setup_logging(level=logging.INFO)
     bot = BanRuiBot()
-    asyncio.run(bot.start(token))
+    try:
+        asyncio.run(bot.start(token))
+    except discord.PrivilegedIntentsRequired:
+        sys.exit("Lệnh prefix cần bật MESSAGE CONTENT INTENT: Discord Developer Portal -> Bot -> "
+                 "Privileged Gateway Intents -> bật Message Content Intent. "
+                 "(Hoặc đặt PREFIX= rỗng trong .env để chỉ dùng /br.)")
 
 
 if __name__ == "__main__":
