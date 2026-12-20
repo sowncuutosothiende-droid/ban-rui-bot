@@ -12,8 +12,9 @@ from typing import TYPE_CHECKING, Awaitable, Callable
 import discord
 from PIL import Image
 
-from game.dealer import DEALER_ID, DealerBrain, line
-from game.engine import ITEM_INFO, Card, FlipResult, Game, GameError, Item, Player, RoundInfo
+from game import progress
+from game.dealer import DEALER_ID, DIFFICULTY, DealerBrain, line
+from game.engine import ITEM_INFO, ROUND_EVENTS, Card, FlipResult, Game, GameError, Item, ItemResult, Player, RoundInfo
 from render import art
 
 from .voice import VoiceFx
@@ -47,6 +48,7 @@ class GameSession:
         voice: VoiceFx | None = None,
         on_end: Callable[[Player | None], Awaitable[None]] | None = None,
         subtitle: str = "",
+        difficulty: str = "thuong",
     ) -> None:
         self.cog = cog
         self.channel = channel
@@ -56,8 +58,20 @@ class GameSession:
         self.on_end = on_end
         self.subtitle = subtitle
         self.rng = random.Random()
+        self.difficulty = difficulty if difficulty in DIFFICULTY else "thuong"
+        self.tiers: dict[int, str] = {}
+        for p in players:
+            if p.is_ai and self.difficulty == "acmong":
+                p.max_hp += 1
+                p.hp = p.max_hp
+                p.bonus_items = 1
+            elif not p.is_ai:
+                tid = cog.stats.title(p.id)
+                if tid in progress.TITLES:
+                    p.title = progress.TITLES[tid].name
+                    self.tiers[p.id] = progress.TITLES[tid].tier
         self.game = Game(players, rng=self.rng)
-        self.brain = DealerBrain(self.rng) if any(p.is_ai for p in players) else None
+        self.brain = DealerBrain(self.rng, level=self.difficulty) if any(p.is_ai for p in players) else None
         self.message: discord.Message | None = None
         self.lock = asyncio.Lock()
         self.busy = False
@@ -85,6 +99,17 @@ class GameSession:
             asyncio.get_running_loop().call_later(delay, self.voice.play, name)
         else:
             self.voice.play(name)
+
+    def set_music(self, name: str | None, *, loop: bool = True) -> None:
+        if self.voice:
+            self.voice.music(name, loop=loop)
+
+    def update_music(self) -> None:
+        """Nhạc căng thẳng khi có người chỉ còn 1 ❤."""
+        if not self.voice or self.game.ended:
+            return
+        critical = any(p.hp == 1 for p in self.game.alive_players)
+        self.set_music("tension" if critical else "theme")
 
     async def _load_avatars(self) -> None:
         for p in self.game.players:
@@ -120,14 +145,18 @@ class GameSession:
                 mark = "💀 "
             elif p.skip_turns:
                 mark += "⛓️ "
-            role = " (Nhà Cái)" if p.is_ai else ""
-            e.add_field(name=f"{mark}{p.name}{role}"[:256], value=f"{self.hp_bar(p)}\n{self.items_str(p)}"[:1024], inline=True)
+            role = f" (Nhà Cái · {DIFFICULTY[self.difficulty][0]})" if p.is_ai else (f" · {p.title}" if p.title else "")
+            guards = (self.E("br_amulet") if p.shield else "") + (self.E("br_mirror") if p.mirror else "")
+            e.add_field(name=f"{mark}{p.name}{role}"[:256],
+                        value=f"{self.hp_bar(p)} {guards}\n{self.items_str(p)}"[:1024], inline=True)
         reds, blacks = g.remaining()
         state = [f"{self.E('br_back')} **{len(g.deck)}** lá úp"]
         if g.next_damage > 1:
             state.append(f"{self.E('br_x2')} lá đỏ kế tiếp x{g.next_damage}")
         if g.invert_next:
             state.append(f"{self.E('br_invert')} lá kế tiếp bị đảo chiều")
+        if g.event:
+            state.append(f"**{ROUND_EVENTS[g.event][0]}**")
         e.add_field(name="Mặt bàn", value=" · ".join(state), inline=False)
         hist = "\n".join(g.history[-5:]) or "—"
         e.add_field(name="📜 Diễn biến", value=hist[-1024:], inline=False)
@@ -140,7 +169,8 @@ class GameSession:
         g = self.game
         seats = [
             art.SeatView(p.name, p.hp, p.max_hp, [i.value for i in p.items], p.alive,
-                         p is g.current and not g.ended, p.is_ai, p.skip_turns, self.avatars.get(p.id))
+                         p is g.current and not g.ended, p.is_ai, p.skip_turns, self.avatars.get(p.id),
+                         title=p.title, tier=self.tiers.get(p.id, ""), shield=p.shield, mirror=p.mirror)
             for p in g.players
         ]
         view = art.BoardView(g.round_no, seats, len(g.deck), g.last_card.value if g.last_card else None,
@@ -178,7 +208,8 @@ class GameSession:
     # ------------------------------------------------------------ flow
     async def start(self) -> None:
         await self._load_avatars()
-        self.quote = line("greet", self.rng)
+        self.quote = line("nightmare_greet" if self.difficulty == "acmong" and self.brain else "greet", self.rng)
+        self.set_music("theme")
         names = ", ".join(f"**{p.name}**" for p in self.game.players if not p.is_ai)
         async with self.lock:
             self.busy = True
@@ -193,14 +224,27 @@ class GameSession:
         self.busy = True
         self.quote = line("round", self.rng)
         meta: dict = {}
-        data = await asyncio.to_thread(art.gif_round, info.reds, info.blacks, info.number, 14, meta)
+        ev_text = None
+        if info.event:
+            name, what = ROUND_EVENTS[info.event]
+            ev_text = name.split(" ", 1)[1] if " " in name else name
+            self.quote = line("event", self.rng)
+        data = await asyncio.to_thread(lambda: art.gif_round(info.reds, info.blacks, info.number, 14, meta,
+                                                              hidden=info.hidden, event=ev_text))
         dealt = []
         for p in self.game.alive_players:
             got = info.dealt.get(p.id) or []
             if got:
                 dealt.append(f"{p.name}: " + " ".join(self.E(f"br_{i.value}") for i in got))
-        desc = (f"**VÒNG {info.number}** — Nhà Cái nạp **{info.reds}** {self.E('br_red')} ĐỎ và "
-                f"**{info.blacks}** {self.E('br_black')} ĐEN rồi xáo lên.\n*Nhớ kỹ đi. Sau đây chỉ còn mặt lưng.*")
+        if info.hidden:
+            desc = (f"**VÒNG {info.number}** — Nhà Cái nạp **{info.reds + info.blacks}** lá trong màn sương... "
+                    "không ai thấy bao nhiêu lá ĐỎ.\n*Chỉ còn trực giác. Hoặc Máy dò.*")
+        else:
+            desc = (f"**VÒNG {info.number}** — Nhà Cái nạp **{info.reds}** {self.E('br_red')} ĐỎ và "
+                    f"**{info.blacks}** {self.E('br_black')} ĐEN rồi xáo lên.\n*Nhớ kỹ đi. Sau đây chỉ còn mặt lưng.*")
+        if info.event:
+            name, what = ROUND_EVENTS[info.event]
+            desc = f"### {name}\n{what}\n\n" + desc
         if dealt:
             desc += "\n\n🎒 **Vật phẩm được chia:**\n" + "\n".join(dealt)
         self.sfx("shuffle", 1.2)
@@ -221,6 +265,7 @@ class GameSession:
             return
         p = g.current
         self.busy = False
+        self.update_music()
         if p.is_ai:
             self.deadline = 0
             if self.ai_task and not self.ai_task.done() and self.ai_task is not asyncio.current_task():
@@ -336,9 +381,16 @@ class GameSession:
         who = "chính mình" if r.target is r.actor else r.target.name
         inv = f" {self.E('br_invert')} *(bị đảo chiều!)*" if r.inverted else ""
         if r.card is Card.RED:
-            txt = f"{self.E('br_red')} **ĐỎ!**{inv} {r.actor.name} lật về {who} — **{r.target.name} mất {r.damage} ❤**"
-            if r.eliminated:
-                txt += f"\n{self.E('br_skull')} **{r.target.name} gục xuống bàn.**"
+            txt = f"{self.E('br_red')} **ĐỎ!**{inv} {r.actor.name} lật về {who}"
+            if r.reflected:
+                txt += f"\n{self.E('br_mirror')} **Gương của {r.target.name} dội lời nguyền ngược lại!**"
+            if r.blocked:
+                victim = r.actor if r.reflected else r.target
+                txt += f"\n{self.E('br_amulet')} Bùa hộ mệnh của **{victim.name}** vỡ tan — không mất máu."
+            elif r.hurt:
+                txt += f" — **{r.hurt.name} mất {r.damage} ❤**"
+            if r.eliminated and r.hurt:
+                txt += f"\n{self.E('br_skull')} **{r.hurt.name} gục xuống bàn.**"
         else:
             txt = f"{self.E('br_black')} **ĐEN.**{inv} {r.actor.name} lật về {who} — không có gì xảy ra"
             if r.extra_turn:
@@ -346,8 +398,12 @@ class GameSession:
         return txt
 
     def _pick_reaction(self, r: FlipResult) -> None:
-        if r.card is Card.RED:
-            self.quote = line("dealer_hit" if r.target.is_ai else "player_hit", self.rng)
+        if r.reflected:
+            self.quote = line("mirror", self.rng)
+        elif r.blocked:
+            self.quote = line("shield", self.rng)
+        elif r.card is Card.RED and r.hurt:
+            self.quote = line("dealer_hit" if r.hurt.is_ai else "player_hit", self.rng)
         else:
             self.quote = line("blank", self.rng)
 
@@ -369,18 +425,25 @@ class GameSession:
             if item is Item.HOURGLASS and not p.is_ai:
                 self.deadline += 30
             self.quote = line("dealer_item" if p.is_ai else "player_item", self.rng)
-            await self._item_anim(item, res.public)
+            await self._item_anim(item, res)
             self.banner = res.public
+            if res.round_over and not g.ended:  # nến đốt lá cuối -> nạp vòng mới, vẫn lượt người này
+                await self.round_intro(g.new_round())
+                self.busy = False
             if not p.is_ai:
                 await self.show(f"{res.public}\n\n🎴 Vẫn là lượt của <@{uid}>.", await self.board_file(), view=TurnView(self))
             return True, res.private or res.public
 
-    async def _item_anim(self, item: Item, text: str) -> None:
+    async def _item_anim(self, item: Item, res: ItemResult) -> None:
         was_busy = self.busy
         self.busy = True
         self.sfx("item")
         name = f"item_{item.value}.gif"
-        await self.show(text, gif_file(name, "item.gif"))
+        if item in (Item.CANDLE, Item.DICE) and res.effect:
+            name = f"item_{item.value}_{res.effect}.gif"
+        if not (GIF_DIR / name).exists():
+            name = "item_mystery.gif"
+        await self.show(res.public, gif_file(name, "item.gif"))
         await asyncio.sleep(min(GIF_META.get(name, {}).get("total", 2000) / 1000, 2.4))
         self.busy = was_busy
 
@@ -458,6 +521,9 @@ class GameSession:
         else:
             title, sub = "KHÔNG AI SỐNG SÓT", "Bàn chìm vào bóng tối"
         self.sfx("win" if w and not dealer_won else "red")
+        human_won = bool(w and not w.is_ai)
+        if not self.on_end:
+            self.set_music("victory" if human_won else "defeat", loop=False)
         data = await asyncio.to_thread(art.gif_ending, title, sub, dealer_won)
         summary = []
         for p in g.players:
@@ -465,18 +531,61 @@ class GameSession:
             summary.append(f"{crown} **{p.name}** — gây {p.reds_dealt} 🟥 · trúng {p.reds_taken} 🟥 · dùng {p.items_used} 🎒")
         desc = f"{self.banner}\n\n## {title}\n" + "\n".join(summary)
         await self.show(desc, discord.File(io.BytesIO(data), filename="end.gif"), color=0xD4A017 if w and not dealer_won else COLOR)
-        vs_dealer = any(p.is_ai for p in g.players)
-        for p in g.players:
-            if p.is_ai:
-                continue
-            self.cog.stats.record_game(p.id, p.name, won=p is w, vs_dealer=vs_dealer, reds_dealt=p.reds_dealt,
-                                       reds_taken=p.reds_taken, items_used=p.items_used, surrendered=p.surrendered)
+        try:
+            await self.give_rewards(w)
+        except Exception:  # noqa: BLE001 — phần thưởng lỗi không được kẹt bàn chơi
+            log.exception("Trao thưởng thất bại")
         if self.voice and not self.on_end:
-            await asyncio.sleep(2)
+            await asyncio.sleep(5)
             await self.voice.close()
         self.cog.session_closed(self)
         if self.on_end:
             await self.on_end(w)
+
+
+# phần thưởng tách riêng để test được
+async def give_rewards(self: GameSession, w: Player | None) -> None:
+    g = self.game
+    stats = self.cog.stats
+    vs_dealer = any(p.is_ai for p in g.players)
+    mult = DIFFICULTY[self.difficulty][2] if vs_dealer else 1.0
+    humans = [p for p in g.players if not p.is_ai]
+    lines: list[str] = []
+    best: tuple[int, list[tuple[str, str]]] | None = None
+    for p in humans:
+        won = p is w
+        streak_after = stats.peek_streak(p.id) + 1 if won else 0
+        r = progress.game_reward(won=won, opponents=len(g.players) - 1, vs_dealer=vs_dealer,
+                                 difficulty_mult=mult, hp_left=p.hp, max_hp=p.max_hp,
+                                 streak_after=streak_after, surrendered=p.surrendered)
+        new_stats = stats.record_game(
+            p.id, p.name, won=won, vs_dealer=vs_dealer, reds_dealt=p.reds_dealt, reds_taken=p.reds_taken,
+            items_used=p.items_used, surrendered=p.surrendered, coins=r.coins,
+            flawless=won and p.hp == p.max_hp, clutch=won and p.hp == 1,
+            nightmare=self.difficulty == "acmong")
+        unlocked = progress.new_unlocks(new_stats, stats.owned_titles(p.id))
+        for t in unlocked:
+            stats.grant_title(p.id, p.name, t.id)
+        line_ = f"{self.E('br_coin')} **{p.name}** +{r.coins} xu  ·  " + " · ".join(r.lines)
+        line_ += f"  (ví: {new_stats.get('coins', 0)})"
+        for t in unlocked:
+            line_ += f"\n  {self.E(progress.TIERS[t.tier][1])} Danh hiệu mới: **{t.name}** — *{t.how}*"
+        lines.append(line_)
+        if won or best is None:  # GIF phần thưởng ưu tiên người thắng
+            best = (r.coins, [(t.name, t.tier) for t in unlocked])
+    if not humans or best is None:
+        return
+    data = await asyncio.to_thread(art.gif_reward, best[0], best[1])
+    e = discord.Embed(title="🪙 Phần thưởng", description="\n".join(lines)[:4000], color=0xD4A017)
+    e.set_image(url="attachment://reward.gif")
+    e.set_footer(text="Xem danh hiệu: tbr danhhieu • Cửa hàng: tbr shop • Điểm danh: tbr daily")
+    try:
+        await self.channel.send(embed=e, file=discord.File(io.BytesIO(data), filename="reward.gif"))
+    except discord.HTTPException as exc:
+        log.warning("Không gửi được phần thưởng: %s", exc)
+
+
+GameSession.give_rewards = give_rewards  # type: ignore[attr-defined]
 
 
 # ================================================================ views

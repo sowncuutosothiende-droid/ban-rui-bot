@@ -9,19 +9,30 @@ DEALER_ID = 0
 DEALER_NAME = "NHÀ CÁI"
 
 
+DIFFICULTY = {
+    # khoá: (tên, mô tả, hệ số xu khi thắng)
+    "de": ("😶 Dễ", "Nhà Cái lơ đễnh, hay đoán bừa.", 0.6),
+    "thuong": ("🎩 Thường", "Nhà Cái đếm bài và dùng đồ có tính toán.", 1.0),
+    "acmong": ("👁️ Ác mộng", "Nhà Cái thêm 1 ❤, thêm 1 vật phẩm mỗi vòng, không bao giờ sai lầm.", 2.0),
+}
+
+
 class DealerBrain:
     """Mỗi lượt gọi `next_action` nhiều lần cho tới khi nhận về ("flip", target)."""
 
-    def __init__(self, rng: random.Random | None = None, *, cheekiness: float = 0.35) -> None:
+    def __init__(self, rng: random.Random | None = None, *, cheekiness: float = 0.35, level: str = "thuong") -> None:
         self.rng = rng or random.Random()
+        self.level = level if level in DIFFICULTY else "thuong"
         self.cheekiness = cheekiness
+        self.blunder = {"de": 0.35, "thuong": 0.0, "acmong": 0.0}[self.level]
+        self.item_skip = {"de": 0.5, "thuong": 0.0, "acmong": 0.0}[self.level]
         self._turn_seen = -1
         self._used: set[Item] = set()
 
     def _target(self, game: Game, me: Player) -> Player:
         opps = game.opponents(me.id)
-        # nhắm kẻ yếu nhất để kết liễu, hoà thì nhắm kẻ nhiều đồ nhất
-        return min(opps, key=lambda o: (o.hp, -len(o.items)))
+        # tránh kẻ đang dựng gương, nhắm kẻ yếu nhất, hoà thì nhắm kẻ nhiều đồ nhất
+        return min(opps, key=lambda o: (o.mirror, o.shield, o.hp, -len(o.items)))
 
     def next_action(self, game: Game, me: Player) -> tuple[str, object]:
         if game.turn_count != self._turn_seen:
@@ -29,14 +40,26 @@ class DealerBrain:
             self._used.clear()
 
         def can(it: Item) -> bool:
-            return it in me.items and it not in self._used
+            return it in me.items and it not in self._used and self.rng.random() >= self.item_skip
 
         def use(it: Item) -> tuple[str, object]:
             self._used.add(it)
             return ("item", it)
 
+        target = self._target(game, me)
+        if self.blunder and self.rng.random() < self.blunder:
+            return ("flip", self.rng.choice([me.id, target.id]))
+
         if me.hp < me.max_hp and can(Item.PILL):
             return use(Item.PILL)
+        if me.hp >= 3 and len(me.items) <= 3 and can(Item.PACT):
+            return use(Item.PACT)
+        if not me.shield and me.hp <= 2 and can(Item.AMULET):
+            return use(Item.AMULET)
+        if not me.mirror and can(Item.MIRROR):
+            return use(Item.MIRROR)
+        if me.hp == me.max_hp and can(Item.DICE):
+            return use(Item.DICE)
 
         known = game.known_next(me.id)
         if known is None and len(game.deck) >= 2 and can(Item.LENS):
@@ -45,6 +68,9 @@ class DealerBrain:
         p = game.red_probability(me.id)
         if known is None and 0.3 <= p <= 0.7 and can(Item.RADAR):
             return use(Item.RADAR)
+        # không chắc mà lá trên cùng nguy hiểm -> đốt nó đi
+        if known is None and 0.4 <= p <= 0.65 and len(game.deck) >= 2 and can(Item.CANDLE):
+            return use(Item.CANDLE)
 
         # khi chắc ăn lá đỏ thì muốn nhân đôi sát thương -> liều rút lá bí ẩn
         if can(Item.MYSTERY) and game.next_damage == 1 and not game.invert_next and (
@@ -58,10 +84,13 @@ class DealerBrain:
         known = game.known_next(me.id)
         p = game.red_probability(me.id)
         target = self._target(game, me)
-        if known is Card.RED or p > 0.5:
+        # đối thủ đang dựng gương thì đừng ném lá đỏ vào họ
+        if (known is Card.RED or p > 0.5) and not target.mirror:
             return ("flip", target.id)
         if known is Card.BLACK or p < 0.5:
             return ("flip", me.id)
+        if target.mirror:
+            return ("flip", me.id if p <= 0.6 or me.shield else target.id)
         return ("flip", target.id if self.rng.random() < 0.5 else me.id)
 
 
@@ -144,6 +173,23 @@ LINES: dict[str, list[str]] = {
     "pvp_win": [
         "Một người đứng dậy. Một người ở lại với ta.",
         "Bàn đã chọn được kẻ sống sót.",
+    ],
+    "mirror": [
+        "Gương à? Ta đã thấy bộ mặt mình trong đó... và ta không sợ.",
+        "Một trò ảo thuật rẻ tiền. Nhưng hiệu quả.",
+    ],
+    "shield": [
+        "Bùa chú không cứu được ai mãi mãi.",
+        "Lá bùa ấy rồi cũng sẽ vỡ.",
+    ],
+    "event": [
+        "Bàn đã đổi luật. Con có để ý không?",
+        "Đêm nay khác lắm. Cảm nhận đi.",
+        "Ngay cả ta cũng không chọn được điều này.",
+    ],
+    "nightmare_greet": [
+        "Con chọn Ác mộng? Tốt. Ta đã chờ ai đó dám như vậy.",
+        "Đèn sẽ không bật lại đâu.",
     ],
     "surrender": [
         "Bỏ cuộc? Khôn ngoan. Hiếm thấy.",

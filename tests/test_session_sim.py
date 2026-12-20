@@ -160,3 +160,24 @@ def test_tournament_runs_to_champion(tmp_path, monkeypatch):
         champ = c.stats.get(run_.tour.champion[0])
         assert champ["tournaments_won"] == 1
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("level", ["de", "acmong"])
+def test_solo_difficulty_gives_rewards_and_titles(tmp_path, level):
+    async def run():
+        cog = make_cog(tmp_path)
+        ch = FakeChannel()
+        players = [Player(9, "Mai", 3), Player(DEALER_ID, "NHÀ CÁI", 3, is_ai=True)]
+        for p in players:
+            p.items = [Item.MIRROR, Item.AMULET, Item.CANDLE, Item.PACT, Item.DICE]
+        s = sess.GameSession(cog, ch, players, {}, mode="solo", difficulty=level)
+        if level == "acmong":
+            assert s.game.player(DEALER_ID).max_hp == 4
+        cog.sessions[ch.id] = s
+        await drive(s, random.Random(11))
+        st = cog.stats.get(9)
+        assert st["games"] == 1 and st["coins"] >= 10
+        assert "tan_binh" in cog.stats.owned_titles(9)
+        rewards = [e for e in ch.log if e.get("embed") and "Phần thưởng" in (e["embed"].title or "")]
+        assert rewards and rewards[0]["file"].filename == "reward.gif"
+    asyncio.run(run())

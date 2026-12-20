@@ -38,5 +38,38 @@
  },
  "item_hourglass.gif": {
   "total": 2718
+ },
+ "item_mirror.gif": {
+  "total": 2718
+ },
+ "item_amulet.gif": {
+  "total": 2718
+ },
+ "item_pact.gif": {
+  "total": 2718
+ },
+ "item_candle_red.gif": {
+  "total": 3114
+ },
+ "item_candle_black.gif": {
+  "total": 3114
+ },
+ "item_dice_1.gif": {
+  "total": 3114
+ },
+ "item_dice_2.gif": {
+  "total": 3114
+ },
+ "item_dice_3.gif": {
+  "total": 3114
+ },
+ "item_dice_4.gif": {
+  "total": 3114
+ },
+ "item_dice_5.gif": {
+  "total": 3114
+ },
+ "item_dice_6.gif": {
+  "total": 3114
  }
 }
