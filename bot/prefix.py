@@ -250,6 +250,7 @@ class PrefixCog(commands.Cog, name="BànRủiPrefix"):
             f"Cược trong ván: `{p}br tao pvp 4 200xu` — người thắng ăn cả hũ"))
         e.add_field(name="📊 Khác", inline=False, value=(
             f"`{p}br tk [@người]` — thống kê · `{p}br top [xu]` — bảng xếp hạng\n"
+            f"`{p}br nhacai` — hồ sơ Nhà Cái (đã huấn luyện bao nhiêu, nhớ gì về bạn)\n"
             f"`{p}br backup <luu|ds|khoiphuc>` — sao lưu dữ liệu (admin)\n"
             f"`{p}help` — bảng này"))
         for name_, part in self.table.item_fields():
@@ -408,6 +409,10 @@ class PrefixCog(commands.Cog, name="BànRủiPrefix"):
             await self._run(ctx, "shop", None)
             return
         await self._run(ctx, "shop", " ".join(ten))
+
+    @br.command(name="nhacai", aliases=["dealer", "nc", "nhàcái"])
+    async def nhacai(self, ctx: commands.Context) -> None:
+        await self._run(ctx, "nhacai")
 
     @br.command(name="nhac", aliases=["music", "nhạc"])
     async def nhac(self, ctx: commands.Context, bai: str = "") -> None:

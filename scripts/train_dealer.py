@@ -26,14 +26,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from game.dealer import WEIGHTS_PATH, DealerBrain, Weights  # noqa: E402
 from game.engine import Card, Game, GameError, Item, Player  # noqa: E402
 
-OPPONENTS = {"cao_thu": 0.45, "dem_bai": 0.3, "hung_hang": 0.15, "ngau_nhien": 0.10}
+# trọng số chấm điểm: "ban_cu" = chính Nhà Cái bản đang dùng (tự đấu với bản thân để vượt qua chính mình)
+OPPONENTS = {"cao_thu": 0.3, "ban_cu": 0.25, "dem_bai": 0.25, "hung_hang": 0.1, "ngau_nhien": 0.1}
+CURRENT: dict | None = None  # trọng số bản đang dùng, nạp lúc khởi động
 
 
 class SimplePolicy:
     def __init__(self, kind: str, rng: random.Random) -> None:
         self.kind = kind
         self.rng = rng
-        self.brain = DealerBrain(rng, weights=Weights()) if kind == "cao_thu" else None
+        self.brain = None
+        if kind == "cao_thu":
+            self.brain = DealerBrain(rng, weights=Weights())
+        elif kind == "ban_cu":
+            self.brain = DealerBrain(rng, weights=Weights.from_dict(CURRENT or {}))
         self._turn = -1
         self._used = 0
 
@@ -124,8 +130,10 @@ def main() -> None:
     args = ap.parse_args()
     rng = random.Random(args.seed)
     t0 = time.time()
-    with Pool() as pool:
-        prev = None if args.fresh or not args.out.exists() else json.loads(args.out.read_text(encoding="utf-8"))
+    global CURRENT
+    prev = None if args.fresh or not args.out.exists() else json.loads(args.out.read_text(encoding="utf-8"))
+    CURRENT = Weights.from_dict(prev["weights"]).to_dict() if prev else Weights().to_dict()
+    with Pool() as pool:  # tiến trình con được fork sau khi đã nạp CURRENT
         best = Weights.from_dict(prev["weights"]).to_dict() if prev else Weights().to_dict()
         hand_score, hand_rates = evaluate(pool, best, 10_000_000, 8000)
         print(f"{'Bản đã huấn luyện' if prev else 'Bản viết tay'}: {hand_score:.3f}  {hand_rates}")

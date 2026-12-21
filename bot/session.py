@@ -13,7 +13,7 @@ import discord
 from PIL import Image
 
 from game import progress, quests
-from game.dealer import ALERT_NAMES, DEALER_ID, DIFFICULTY, DealerBrain, line
+from game.dealer import ALERT_NAMES, DEALER_ID, DIFFICULTY, LINES, DealerBrain, line
 from game.skins import CHAMBER_OPTIONS, SKINS
 from game.engine import ITEM_INFO, ROUND_EVENTS, Card, FlipResult, Game, GameError, Item, ItemResult, Player, RoundInfo
 from render import art, gun_art
@@ -545,6 +545,7 @@ class GameSession:
             if kind == "item":
                 ok, _ = await self.use_item(me.id, arg)  # type: ignore[arg-type]
                 if ok:
+                    self.quote = line(f"use_{arg.value}", self.rng) if f"use_{arg.value}" in LINES else self.quote  # type: ignore[union-attr]
                     await self.show(f"{self.banner}\n\n{self.E('br_dealer')} *Nhà Cái mỉm cười như thể vừa biết điều gì đó...*",
                                     await self.board_file())
                     await asyncio.sleep(1.2)

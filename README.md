@@ -59,8 +59,11 @@ Chọn khi tạo phòng: `/br create ... ban:🔫 Ổ quay 6 viên` hoặc `tbr 
   (khi nào ném lá về đối thủ, khi nào soi, đốt nến, đeo bùa, ký khế ước...). Kết quả nằm trong `game/dealer_weights.json`,
   bot tự đọc khi khởi động. Muốn huấn luyện thêm: `python scripts/train_dealer.py` (học tiếp từ bản đang dùng,
   chỉ lưu khi thắng nhiều hơn trên bộ ván mới; thêm `--gens 100` để lâu hơn, `--fresh` để học lại từ đầu).
-  Sau khoảng 10 triệu ván tự đấu, Nhà Cái (độ khó Thường) thắng 63% cao thủ đếm bài, 82% người đếm bài thường,
-  75% kẻ hung hăng, 96% người bấm bừa.
+  Đối thủ tập gồm cả **chính nó bản trước** (tự đấu để vượt qua chính mình). Sau khoảng 20 triệu ván,
+  Nhà Cái (độ khó Thường) thắng 62% cao thủ đếm bài, 83% người đếm bài thường, 75% kẻ hung hăng, 96% người bấm bừa,
+  và thắng bản trước của chính nó 50,5%. Nó còn học 2 kỹ năng: **kết liễu** (đối thủ còn đúng 1 lá ĐỎ là chết thì ném
+  dù khả năng ĐỎ thấp) và **liều khi sắp chết** (còn 1 ❤ thì gần như không bao giờ lật về mình nếu chưa chắc ĐEN).
+  Xem hồ sơ Nhà Cái: `tbr nhacai`.
 - **Không phí thông tin**: đã soi bằng Kính soi / Nến hoặc suy ra chắc chắn màu lá kế tiếp thì Nhà Cái không bao giờ
   lật ĐỎ về mình hay ném ĐEN cho đối thủ, kể cả ở độ khó Dễ (Dễ chỉ đoán bừa khi chưa biết gì).
 - **Nhớ mặt từng người chơi**: Nhà Cái ghi lại 10 ván gần nhất bạn đấu với nó và thói quen của bạn khi chưa chắc màu bài.
