@@ -88,6 +88,16 @@ Chọn khi tạo phòng: `/br create ... ban:🔫 Ổ quay 6 viên` hoặc `tbr 
 - **Thẻ hồ sơ**: `tbr tk` vẽ một thẻ ảnh có avatar, danh hiệu, tỉ lệ thắng, ví, chuỗi thắng, lãi mini game...
 - Bảng xếp hạng theo số trận thắng hoặc theo xu.
 
+## Giveaway xu 🎉
+- Tặng xu của bạn: `tbr gw 1000 3 30p Mừng server 100 người` (1000 xu, 3 người thắng, quay sau 30 phút).
+  Thời gian viết `30p`, `2h`, `1d` (tối đa 7 ngày); tối đa 10 người thắng; xu chia đều, phần lẻ cho người đầu.
+- Xu của người tặng bị giữ ngay khi tạo. Không ai tham gia hoặc huỷ (`tbr gw huy <số>`) thì xu được trả lại.
+- Mọi người bấm nút **🎉 Tham gia** (bấm lần nữa để rút). Người tặng không tự tham gia được.
+- Hết giờ bot tự quay số bằng GIF cuộn tên chậm dần rồi dừng ở người thắng, trả xu ngay. `tbr gw end <số>` để quay sớm.
+- Admin (quyền Quản lý server) tặng xu của server: `tbr gw admin 5000 5 1d` (tối đa 50.000 xu mỗi giveaway).
+- Giveaway lưu trong database: bot khởi động lại giữa chừng vẫn quay số đúng hạn và nút Tham gia vẫn bấm được.
+- Tối đa 5 giveaway cùng lúc mỗi server. Xem đang mở: `tbr gw ds`. Lệnh gạch chéo: `/gw tao`, `/gw end`, `/gw huy`, `/gw ds`.
+
 ## Nhiệm vụ (cày xu)
 - **Hằng ngày**: mỗi người 3 nhiệm vụ riêng (đổi lúc 0h giờ VN), ví dụ chơi 3 ván, gây 4 lá ĐỎ, thắng 1 ván ổ quay,
   cược 500 xu ở mini game. Xong cả 3 được thưởng thêm 100 xu.
@@ -217,6 +227,8 @@ nên không lộ kết quả Kính soi cho cả kênh.
 | `nhac [chude\|cang\|thang\|thua]` | `music` | Nghe nhạc nền |
 | `help` | `luat` | Luật chơi |
 | `backupdb <backup\|list\|restore> [id]` | `backup` | Sao lưu dữ liệu |
+| `gw <xu> [số người] [thời gian] [lời nhắn]` · `gw admin ...` · `gw ds\|end\|huy` | `giveaway`, `tang` | Giveaway xu |
+| `nhacai` | `nc`, `dealer` | Hồ sơ Nhà Cái |
 | `nv [nhan\|server\|sukien]` | `nhiemvu`, `q` | Bảng nhiệm vụ / nhận thưởng |
 | `nv tao <việc> <số lần> <xu> [ngày] <tên>` · `nv xoa <số>` | | Admin tạo / xoá nhiệm vụ server |
 
@@ -254,6 +266,9 @@ game/skins.py       đổi lời kể giữa bàn bài và bàn ổ quay
 render/gun_art.py   vẽ ổ quay, GIF lên cò / ĐÙNG! / CẠCH.
 render/cards_art.py ảnh bảng nhiệm vụ + thẻ hồ sơ
 bot/quests.py       lệnh /nv
+bot/giveaway.py     lệnh /gw, nút Tham gia bền qua khởi động lại, hẹn giờ quay số
+game/giveaway.py    luật giveaway (chia xu, chọn người thắng, đọc thời gian)
+render/giveaway_art.py  GIF quay số
 render/art.py       vẽ emoji, lá bài, bàn chơi, mọi GIF
 render/sfx.py       tổng hợp âm thanh .wav
 render/music.py     soạn 4 bản nhạc nền bằng numpy
