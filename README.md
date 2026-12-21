@@ -57,7 +57,12 @@ Chọn khi tạo phòng: `/br create ... ban:🔫 Ổ quay 6 viên` hoặc `tbr 
 - **Huấn luyện trước bằng tự đấu**: `scripts/train_dealer.py` cho Nhà Cái đấu hàng triệu ván với 4 kiểu người chơi giả lập
   (cao thủ đếm bài, người đếm bài thường, kẻ hung hăng, người bấm bừa) và tiến hoá dần 15 ngưỡng quyết định
   (khi nào ném lá về đối thủ, khi nào soi, đốt nến, đeo bùa, ký khế ước...). Kết quả nằm trong `game/dealer_weights.json`,
-  bot tự đọc khi khởi động. Muốn huấn luyện lại: `python scripts/train_dealer.py` (thêm `--gens 100` để lâu hơn).
+  bot tự đọc khi khởi động. Muốn huấn luyện thêm: `python scripts/train_dealer.py` (học tiếp từ bản đang dùng,
+  chỉ lưu khi thắng nhiều hơn trên bộ ván mới; thêm `--gens 100` để lâu hơn, `--fresh` để học lại từ đầu).
+  Sau khoảng 10 triệu ván tự đấu, Nhà Cái (độ khó Thường) thắng 63% cao thủ đếm bài, 82% người đếm bài thường,
+  75% kẻ hung hăng, 96% người bấm bừa.
+- **Không phí thông tin**: đã soi bằng Kính soi / Nến hoặc suy ra chắc chắn màu lá kế tiếp thì Nhà Cái không bao giờ
+  lật ĐỎ về mình hay ném ĐEN cho đối thủ, kể cả ở độ khó Dễ (Dễ chỉ đoán bừa khi chưa biết gì).
 - **Nhớ mặt từng người chơi**: Nhà Cái ghi lại 10 ván gần nhất bạn đấu với nó và thói quen của bạn khi chưa chắc màu bài.
   Bạn thắng nó càng nhiều thì nó càng cảnh giác:
 

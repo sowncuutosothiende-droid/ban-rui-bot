@@ -150,7 +150,10 @@ class DealerBrain:
             return ("item", it)
 
         target = self._target(game, me)
-        if self.blunder and self.rng.random() < self.blunder:
+        # sơ suất (độ khó Dễ): chỉ đoán bừa khi chưa biết gì — đã soi / dò ra màu
+        # hoặc vừa dùng đồ trong lượt này thì không bao giờ vứt bỏ thông tin đó
+        if (self.blunder and not self._used and game.known_next(me.id) is None
+                and self.rng.random() < self.blunder):
             return ("flip", self.rng.choice([me.id, target.id]))
 
         if me.max_hp - me.hp >= round(w.pill_missing) and can(Item.PILL):
@@ -189,8 +192,10 @@ class DealerBrain:
         p = game.red_probability(me.id)
         target = self._target(game, me)
         if target.mirror:
+            # ĐỎ ném vào gương thì dội về mình — nhưng vẫn làm vỡ gương (có bùa thì bùa đỡ luôn),
+            # nên khi khả năng ĐỎ cao cứ ném để phá gương; khả năng thấp thì lật về mình để được đi tiếp
             if known is Card.RED or p > w.mirror_p:
-                return ("flip", target.id if not me.shield or known is Card.RED else me.id)
+                return ("flip", target.id)
             return ("flip", me.id)
         if known is Card.RED or p > w.attack_p:
             return ("flip", target.id)

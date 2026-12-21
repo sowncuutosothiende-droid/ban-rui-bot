@@ -120,13 +120,15 @@ def main() -> None:
     ap.add_argument("--games", type=int, default=1600, help="số ván mỗi kiểu đối thủ cho mỗi lần chấm")
     ap.add_argument("--seed", type=int, default=2026)
     ap.add_argument("--out", type=Path, default=WEIGHTS_PATH)
+    ap.add_argument("--fresh", action="store_true", help="học lại từ bản viết tay thay vì học tiếp từ trọng số đã lưu")
     args = ap.parse_args()
     rng = random.Random(args.seed)
     t0 = time.time()
     with Pool() as pool:
-        best = Weights().to_dict()
+        prev = None if args.fresh or not args.out.exists() else json.loads(args.out.read_text(encoding="utf-8"))
+        best = Weights.from_dict(prev["weights"]).to_dict() if prev else Weights().to_dict()
         hand_score, hand_rates = evaluate(pool, best, 10_000_000, 8000)
-        print(f"Bản viết tay: {hand_score:.3f}  {hand_rates}")
+        print(f"{'Bản đã huấn luyện' if prev else 'Bản viết tay'}: {hand_score:.3f}  {hand_rates}")
         for gen in range(args.gens):
             seed = 100_000 + gen * 50_000
             sigma = 0.25 * (1 - gen / args.gens) + 0.05
@@ -142,7 +144,7 @@ def main() -> None:
         final_score, final_rates = evaluate(pool, best, 10_000_000, 8000)
     print(f"Sau huấn luyện: {final_score:.3f}  {final_rates}")
     if final_score <= hand_score:
-        print("Không tốt hơn bản viết tay — giữ nguyên, không ghi file.")
+        print("Không tốt hơn bản đang dùng — giữ nguyên, không ghi file.")
         return
     args.out.write_text(json.dumps({
         "weights": best,
@@ -150,7 +152,8 @@ def main() -> None:
         "baseline_score": round(hand_score, 4),
         "win_rates": {k: round(v, 4) for k, v in final_rates.items()},
         "baseline_win_rates": {k: round(v, 4) for k, v in hand_rates.items()},
-        "games_played": (args.gens * (args.pop + 1) * args.games + 16000) * len(OPPONENTS),
+        "games_played": (args.gens * (args.pop + 1) * args.games + 16000) * len(OPPONENTS)
+        + (prev.get("games_played", 0) if prev else 0),
     }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"Đã lưu {args.out}")
 
