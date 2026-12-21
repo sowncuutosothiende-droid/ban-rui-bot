@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from .minigames import MiniCog
     from .quests import QuestCog
     from .giveaway import GiveawayCog
+    from .trade import TradeCog
 
 log = logging.getLogger("banrui.prefix")
 
@@ -182,13 +183,15 @@ def _choice(command: app_commands.Command, param: str, value: str) -> app_comman
 
 class PrefixCog(commands.Cog, name="BànRủiPrefix"):
     def __init__(self, bot: commands.Bot, table: "TableCog", prefix: str, mini: "MiniCog | None" = None,
-                 quest: "QuestCog | None" = None, gw: "GiveawayCog | None" = None) -> None:
+                 quest: "QuestCog | None" = None, gw: "GiveawayCog | None" = None,
+                 trade: "TradeCog | None" = None) -> None:
         self.bot = bot
         self.table = table
         self.prefix = prefix
         self.mini = mini
         self.quest = quest
         self.gw = gw
+        self.trade = trade
 
     async def _run_mini(self, ctx: commands.Context, name: str, *args: Any) -> None:
         if self.mini is None:
@@ -248,6 +251,8 @@ class PrefixCog(commands.Cog, name="BànRủiPrefix"):
             f"`{p}br danhhieu [mã]` — xem/đeo danh hiệu\n"
             f"`{p}br shop` · `{p}br mua <mã>` — cửa hàng danh hiệu\n"
             f"`{p}br nhac [chude|cang|thang|thua]` — nghe nhạc nền"))
+        e.add_field(name="💸 Chuyển xu", inline=False, value=(
+            f"`{p}br chuyen @người 500 [lời nhắn]` (`ck`) — từ 1000 xu phải bấm xác nhận · `{p}br lichsu` — lịch sử"))
         e.add_field(name="🎉 Giveaway xu", inline=False, value=(
             f"`{p}br gw 1000 3 30p Lời nhắn` — tặng 1000 xu cho 3 người, quay sau 30 phút\n"
             f"`{p}br gw ds` · `{p}br gw end <số>` · `{p}br gw huy <số>` · admin: `{p}br gw admin 5000 5 1d`"))
@@ -456,6 +461,25 @@ class PrefixCog(commands.Cog, name="BànRủiPrefix"):
             else:
                 note.append(tok)
         await gc.start(it, amount, winners, minutes, " ".join(note), minted)
+
+    @br.command(name="chuyen", aliases=["chuyển", "ck", "give", "pay", "send"])
+    async def chuyen(self, ctx: commands.Context, nguoi_nhan: discord.User | None = None, so_xu: str = "",
+                     *loi_nhan: str) -> None:
+        if self.trade is None:
+            await ctx.reply("Chuyển xu chưa được bật.", mention_author=False)
+            return
+        amount = _parse_amount(so_xu) if so_xu else None
+        if nguoi_nhan is None or amount is None:
+            await ctx.reply(f"Dùng: `{self.prefix}br chuyen @người 500 [lời nhắn]` (được viết `2k` = 2000) · "
+                            f"lịch sử: `{self.prefix}br lichsu`", mention_author=False)
+            return
+        await self.trade.send(PrefixInteraction(ctx), nguoi_nhan, amount, " ".join(loi_nhan))
+
+    @br.command(name="lichsu", aliases=["lịchsử", "ls", "history"])
+    async def lichsu(self, ctx: commands.Context) -> None:
+        if self.trade is None:
+            return
+        await ctx.reply(embed=self.trade.history_embed(ctx.author), mention_author=False)
 
     @br.command(name="mua", aliases=["buy"])
     async def buy(self, ctx: commands.Context, *ten: str) -> None:

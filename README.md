@@ -88,6 +88,12 @@ Chọn khi tạo phòng: `/br create ... ban:🔫 Ổ quay 6 viên` hoặc `tbr 
 - **Thẻ hồ sơ**: `tbr tk` vẽ một thẻ ảnh có avatar, danh hiệu, tỉ lệ thắng, ví, chuỗi thắng, lãi mini game...
 - Bảng xếp hạng theo số trận thắng hoặc theo xu.
 
+## Chuyển xu 💸
+- `tbr chuyen @người 500 [lời nhắn]` (bí danh `ck`, viết `2k` = 2000) hoặc `/xu chuyen`.
+- Từ 1000 xu trở lên phải bấm **✅ Xác nhận chuyển** (chỉ người chuyển bấm được) để tránh gõ nhầm.
+- Mỗi người chuyển tối đa 20.000 xu mỗi ngày (chống nuôi tài khoản phụ). Không chuyển cho bot hay cho chính mình.
+- `tbr lichsu` hoặc `/xu lichsu`: 10 giao dịch gần nhất.
+
 ## Giveaway xu 🎉
 - Tặng xu của bạn: `tbr gw 1000 3 30p Mừng server 100 người` (1000 xu, 3 người thắng, quay sau 30 phút).
   Thời gian viết `30p`, `2h`, `1d` (tối đa 7 ngày); tối đa 10 người thắng; xu chia đều, phần lẻ cho người đầu.
@@ -229,6 +235,7 @@ nên không lộ kết quả Kính soi cho cả kênh.
 | `backupdb <backup\|list\|restore> [id]` | `backup` | Sao lưu dữ liệu |
 | `gw <xu> [số người] [thời gian] [lời nhắn]` · `gw admin ...` · `gw ds\|end\|huy` | `giveaway`, `tang` | Giveaway xu |
 | `nhacai` | `nc`, `dealer` | Hồ sơ Nhà Cái |
+| `chuyen @người <xu> [lời nhắn]` · `lichsu` | `ck` · `ls` | Chuyển xu / lịch sử giao dịch |
 | `nv [nhan\|server\|sukien]` | `nhiemvu`, `q` | Bảng nhiệm vụ / nhận thưởng |
 | `nv tao <việc> <số lần> <xu> [ngày] <tên>` · `nv xoa <số>` | | Admin tạo / xoá nhiệm vụ server |
 
@@ -266,6 +273,7 @@ game/skins.py       đổi lời kể giữa bàn bài và bàn ổ quay
 render/gun_art.py   vẽ ổ quay, GIF lên cò / ĐÙNG! / CẠCH.
 render/cards_art.py ảnh bảng nhiệm vụ + thẻ hồ sơ
 bot/quests.py       lệnh /nv
+bot/trade.py        chuyển xu giữa người chơi (/xu)
 bot/giveaway.py     lệnh /gw, nút Tham gia bền qua khởi động lại, hẹn giờ quay số
 game/giveaway.py    luật giveaway (chia xu, chọn người thắng, đọc thời gian)
 render/giveaway_art.py  GIF quay số
