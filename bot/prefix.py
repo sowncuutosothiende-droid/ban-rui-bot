@@ -22,11 +22,13 @@ from discord.ext import commands
 
 from game import quests
 from game.minigames import MAX_BET
+from game.giveaway import parse_minutes as gw_minutes
 
 if TYPE_CHECKING:
     from .cog import TableCog
     from .minigames import MiniCog
     from .quests import QuestCog
+    from .giveaway import GiveawayCog
 
 log = logging.getLogger("banrui.prefix")
 
@@ -164,6 +166,11 @@ class PrefixInteraction:
         return msg
 
 
+def _parse_amount(tok: str) -> int | None:
+    m = re.fullmatch(r"(\d+)(k?)(?:xu)?", tok.lower())
+    return int(m.group(1)) * (1000 if m.group(2) else 1) if m else None
+
+
 def _choice(command: app_commands.Command, param: str, value: str) -> app_commands.Choice[str]:
     for p in command.parameters:
         if p.name == param:
@@ -175,12 +182,13 @@ def _choice(command: app_commands.Command, param: str, value: str) -> app_comman
 
 class PrefixCog(commands.Cog, name="BànRủiPrefix"):
     def __init__(self, bot: commands.Bot, table: "TableCog", prefix: str, mini: "MiniCog | None" = None,
-                 quest: "QuestCog | None" = None) -> None:
+                 quest: "QuestCog | None" = None, gw: "GiveawayCog | None" = None) -> None:
         self.bot = bot
         self.table = table
         self.prefix = prefix
         self.mini = mini
         self.quest = quest
+        self.gw = gw
 
     async def _run_mini(self, ctx: commands.Context, name: str, *args: Any) -> None:
         if self.mini is None:
@@ -240,6 +248,9 @@ class PrefixCog(commands.Cog, name="BànRủiPrefix"):
             f"`{p}br danhhieu [mã]` — xem/đeo danh hiệu\n"
             f"`{p}br shop` · `{p}br mua <mã>` — cửa hàng danh hiệu\n"
             f"`{p}br nhac [chude|cang|thang|thua]` — nghe nhạc nền"))
+        e.add_field(name="🎉 Giveaway xu", inline=False, value=(
+            f"`{p}br gw 1000 3 30p Lời nhắn` — tặng 1000 xu cho 3 người, quay sau 30 phút\n"
+            f"`{p}br gw ds` · `{p}br gw end <số>` · `{p}br gw huy <số>` · admin: `{p}br gw admin 5000 5 1d`"))
         e.add_field(name="📜 Nhiệm vụ (cày xu)", inline=False, value=(
             f"`{p}br nv` — bảng nhiệm vụ ngày/tuần/server · `{p}br nv nhan` — nhận thưởng\n"
             f"Admin: `{p}br nv tao thang 10 500 7 Tên` · `{p}br nv xoa <số>` · `{p}br nv sukien`"))
@@ -402,6 +413,49 @@ class PrefixCog(commands.Cog, name="BànRủiPrefix"):
         assert qc is not None
         cmd = qc.create
         await cmd.callback(qc, it, title, _choice(cmd, "su_kien", event), int(args[1]), int(args[2]), days)  # type: ignore[arg-type]
+
+    @br.command(name="gw", aliases=["giveaway", "tang", "tặng"])
+    async def giveaway(self, ctx: commands.Context, *args: str) -> None:
+        gc = self.gw
+        if gc is None:
+            await ctx.reply("Giveaway chưa được bật.", mention_author=False)
+            return
+        it = PrefixInteraction(ctx)
+        usage = (f"🎉 **Giveaway xu**\n`{self.prefix}br gw <xu> [số người] [thời gian] [lời nhắn]` — tặng xu của bạn\n"
+                 f"Ví dụ: `{self.prefix}br gw 1000 3 30p Mừng server 100 người` (1000 xu, 3 người thắng, 30 phút)\n"
+                 f"Admin tặng xu server: `{self.prefix}br gw admin 5000 5 1d`\n"
+                 f"`{self.prefix}br gw ds` · `{self.prefix}br gw end <số>` (quay sớm) · `{self.prefix}br gw huy <số>` (huỷ, trả xu)")
+        if not args:
+            await ctx.reply(usage, mention_author=False)
+            return
+        act = args[0].lower()
+        if act in ("ds", "list"):
+            await gc.list_open.callback(gc, it)  # type: ignore[arg-type]
+            return
+        if act in ("end", "quay", "ketthuc") or act in ("huy", "huỷ", "hủy", "cancel"):
+            num = args[1].lstrip("#") if len(args) > 1 else ""
+            if not num.isdigit():
+                await ctx.reply(usage, mention_author=False)
+                return
+            cmd = gc.end if act in ("end", "quay", "ketthuc") else gc.cancel_cmd
+            await cmd.callback(gc, it, int(num))  # type: ignore[arg-type]
+            return
+        minted = act in ("admin", "server", "sv")
+        rest = list(args[1:] if minted else args)
+        amount = _parse_amount(rest.pop(0)) if rest else None
+        if amount is None:
+            await ctx.reply(usage, mention_author=False)
+            return
+        winners, minutes, note = 1, 10, []
+        got_w = got_t = False
+        for tok in rest:
+            if not got_w and not got_t and tok.isdigit() and 1 <= int(tok) <= 10:
+                winners, got_w = int(tok), True
+            elif not got_t and not note and gw_minutes(tok) is not None:
+                minutes, got_t = gw_minutes(tok), True  # type: ignore[assignment]
+            else:
+                note.append(tok)
+        await gc.start(it, amount, winners, minutes, " ".join(note), minted)
 
     @br.command(name="mua", aliases=["buy"])
     async def buy(self, ctx: commands.Context, *ten: str) -> None:

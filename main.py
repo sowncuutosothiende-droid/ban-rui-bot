@@ -18,6 +18,7 @@ from bot.cog import TableCog  # noqa: E402
 from bot.emojis import EmojiBank, resync  # noqa: E402
 from bot.minigames import MiniCog  # noqa: E402
 from bot.quests import QuestCog  # noqa: E402
+from bot.giveaway import GiveawayCog  # noqa: E402
 from bot.prefix import PrefixCog  # noqa: E402
 from storage.stats import StatsDB  # noqa: E402
 
@@ -66,7 +67,9 @@ class BanRuiBot(commands.Bot):
         await self.add_cog(mini)
         quest = QuestCog(self, table)
         await self.add_cog(quest)
-        await self.add_cog(PrefixCog(self, table, self.prefix or "@bot ", mini, quest))
+        gw = GiveawayCog(self, table)
+        await self.add_cog(gw)
+        await self.add_cog(PrefixCog(self, table, self.prefix or "@bot ", mini, quest, gw))
         guild_id = os.getenv("GUILD_ID")
         if guild_id:  # đồng bộ ngay lập tức cho 1 server để test
             g = discord.Object(int(guild_id))

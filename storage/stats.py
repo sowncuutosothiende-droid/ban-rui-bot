@@ -47,6 +47,13 @@ class StatsDB:
         self.conn.execute("CREATE TABLE IF NOT EXISTS server_quests (id INTEGER PRIMARY KEY AUTOINCREMENT, "
                           "guild_id INTEGER NOT NULL, title TEXT NOT NULL, event TEXT NOT NULL, target INTEGER NOT NULL, "
                           "reward INTEGER NOT NULL, expires TEXT NOT NULL, created_by INTEGER NOT NULL DEFAULT 0)")
+        self.conn.execute("CREATE TABLE IF NOT EXISTS giveaways (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                          "guild_id INTEGER NOT NULL DEFAULT 0, channel_id INTEGER NOT NULL, message_id INTEGER NOT NULL DEFAULT 0, "
+                          "host_id INTEGER NOT NULL, host_name TEXT NOT NULL DEFAULT '', amount INTEGER NOT NULL, "
+                          "winners INTEGER NOT NULL, ends_at REAL NOT NULL, minted INTEGER NOT NULL DEFAULT 0, "
+                          "note TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'open')")
+        self.conn.execute("CREATE TABLE IF NOT EXISTS giveaway_entries (gw_id INTEGER NOT NULL, user_id INTEGER NOT NULL, "
+                          "name TEXT NOT NULL DEFAULT '', PRIMARY KEY (gw_id, user_id))")
         self.conn.commit()
 
     def _ensure(self, user_id: int, name: str) -> None:
@@ -220,6 +227,65 @@ class StatsDB:
         with self._lock:
             cur = self.conn.execute("DELETE FROM server_quests WHERE id = ? AND guild_id = ?", (quest_id, guild_id))
             self.conn.execute("DELETE FROM quest_progress WHERE period = ?", (f"s{quest_id}",))
+            self.conn.commit()
+            self.version += 1
+            return cur.rowcount == 1
+
+    # ------------------------------------------------------------ giveaway xu
+    def gw_create(self, *, guild_id: int, channel_id: int, host_id: int, host_name: str, amount: int,
+                  winners: int, ends_at: float, minted: bool, note: str) -> int:
+        with self._lock:
+            cur = self.conn.execute(
+                "INSERT INTO giveaways (guild_id, channel_id, host_id, host_name, amount, winners, ends_at, minted, note) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (guild_id, channel_id, host_id, host_name, amount, winners, ends_at, int(minted), note))
+            self.conn.commit()
+            self.version += 1
+            return int(cur.lastrowid)
+
+    def gw_set_message(self, gw_id: int, message_id: int) -> None:
+        with self._lock:
+            self.conn.execute("UPDATE giveaways SET message_id = ? WHERE id = ?", (message_id, gw_id))
+            self.conn.commit()
+
+    def gw_get(self, gw_id: int) -> dict | None:
+        cur = self.conn.execute("SELECT * FROM giveaways WHERE id = ?", (gw_id,))
+        r = cur.fetchone()
+        return dict(zip([c[0] for c in cur.description], r)) if r else None
+
+    def gw_open(self, guild_id: int | None = None) -> list[dict]:
+        q, args = "SELECT * FROM giveaways WHERE status = 'open'", ()
+        if guild_id is not None:
+            q, args = q + " AND guild_id = ?", (guild_id,)
+        cur = self.conn.execute(q + " ORDER BY ends_at", args)
+        cols = [c[0] for c in cur.description]
+        return [dict(zip(cols, r)) for r in cur.fetchall()]
+
+    def gw_join(self, gw_id: int, user_id: int, name: str) -> tuple[bool, int]:
+        """Trả (vừa tham gia mới?, số người đang tham gia)."""
+        with self._lock:
+            cur = self.conn.execute("INSERT OR IGNORE INTO giveaway_entries (gw_id, user_id, name) VALUES (?, ?, ?)",
+                                    (gw_id, user_id, name))
+            self.conn.commit()
+            self.version += 1
+            n = self.conn.execute("SELECT COUNT(*) FROM giveaway_entries WHERE gw_id = ?", (gw_id,)).fetchone()[0]
+            return cur.rowcount == 1, n
+
+    def gw_leave(self, gw_id: int, user_id: int) -> int:
+        with self._lock:
+            self.conn.execute("DELETE FROM giveaway_entries WHERE gw_id = ? AND user_id = ?", (gw_id, user_id))
+            self.conn.commit()
+            self.version += 1
+            return self.conn.execute("SELECT COUNT(*) FROM giveaway_entries WHERE gw_id = ?", (gw_id,)).fetchone()[0]
+
+    def gw_entries(self, gw_id: int) -> list[tuple[int, str]]:
+        return [(r[0], r[1]) for r in self.conn.execute(
+            "SELECT user_id, name FROM giveaway_entries WHERE gw_id = ? ORDER BY rowid", (gw_id,)).fetchall()]
+
+    def gw_close(self, gw_id: int, status: str) -> bool:
+        """Đóng giveaway đang mở (chỉ 1 lần — chống trả thưởng 2 lần)."""
+        with self._lock:
+            cur = self.conn.execute("UPDATE giveaways SET status = ? WHERE id = ? AND status = 'open'", (status, gw_id))
             self.conn.commit()
             self.version += 1
             return cur.rowcount == 1
