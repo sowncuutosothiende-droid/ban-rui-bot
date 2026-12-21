@@ -39,6 +39,13 @@ Nghe thử nhạc chủ đề: [docs/banrui_theme.wav](docs/banrui_theme.wav)
 Từ vòng 2, mỗi vòng có 40% xảy ra một sự kiện: 🌕 **Trăng máu** (ĐỎ gây thêm 1) · 🌫️ **Sương mù** (giấu số đỏ/đen) ·
 🎁 **Hào phóng** (3 vật phẩm) · 🏜️ **Hạn hán** (không chia đồ) · 🍷 **Yến tiệc** (mọi người +1 ❤) · 🕳️ **Lễ đen** (nhiều lá ĐEN).
 
+### 🔫 Bàn ổ quay (5 hoặc 6 viên)
+Thay xấp bài bằng một khẩu ổ quay 5 hoặc 6 ngăn: mỗi vòng Nhà Cái nhét vài viên **ĐẠN THẬT** (mất 1 ❤)
+và để còn lại **Ổ TRỐNG**, rồi xoay ổ. Tới lượt, bạn bóp cò về mình (ổ trống thì được bắn tiếp) hoặc chĩa về đối thủ.
+Luật, vật phẩm và Nhà Cái giống hệt bàn bài; chỉ đổi hình, chữ, GIF (lên cò, ĐÙNG! hoặc CẠCH.) và âm thanh.
+Chọn khi tạo phòng: `/br create ... ban:🔫 Ổ quay 6 viên` hoặc `tbr tao pvp sung` / `tbr tao solo sung5`.
+Đây là trò chơi giả tưởng: không có người, không có máu me, chỉ có ổ quay và lá bùa.
+
 ### Độ khó Nhà Cái (chế độ solo)
 | Độ khó | Nhà Cái | Xu khi thắng |
 |---|---|---|
@@ -66,10 +73,21 @@ Từ vòng 2, mỗi vòng có 40% xảy ra một sự kiện: 🌕 **Trăng máu
 - **Xu 🪙**: ngồi vào bàn +10, thắng +50 (+15 mỗi đối thủ thêm), thắng còn nguyên máu +25,
   thắng khi chỉ còn 1 ❤ +25, chuỗi thắng +10/trận (tối đa +50), vô địch giải đấu +200.
   Điểm danh mỗi ngày +100 (liên tiếp mỗi ngày +20, tối đa 7 ngày). Đầu hàng không có thưởng.
-- **Danh hiệu**: 18 danh hiệu chia 4 cấp Đồng / Bạc / Vàng / Huyết. 15 cái mở khoá bằng thành tích
+- **Danh hiệu**: 21 danh hiệu chia 4 cấp Đồng / Bạc / Vàng / Huyết. 18 cái mở khoá bằng thành tích
   (thắng 5 trận liền, thắng Nhà Cái Ác mộng, vô địch giải...), 3 cái mua ở cửa hàng.
   Danh hiệu đang đeo hiện cạnh tên bạn trên bàn chơi. Mở khoá thì có GIF *"DANH HIỆU MỚI"*.
+- **Nhiệm vụ 📜**: xem phần dưới.
+- **Thẻ hồ sơ**: `tbr tk` vẽ một thẻ ảnh có avatar, danh hiệu, tỉ lệ thắng, ví, chuỗi thắng, lãi mini game...
 - Bảng xếp hạng theo số trận thắng hoặc theo xu.
+
+## Nhiệm vụ (cày xu)
+- **Hằng ngày**: mỗi người 3 nhiệm vụ riêng (đổi lúc 0h giờ VN), ví dụ chơi 3 ván, gây 4 lá ĐỎ, thắng 1 ván ổ quay,
+  cược 500 xu ở mini game. Xong cả 3 được thưởng thêm 100 xu.
+- **Hằng tuần**: 2 nhiệm vụ lớn hơn (400–600 xu), đổi tối Chủ nhật.
+- **Nhiệm vụ server**: admin (quyền Quản lý server) tự tạo cho cả server, tối đa 5 cái cùng lúc, thưởng tối đa 2000 xu/người:
+  `/nv tao` hoặc `tbr nv tao thang 10 500 7 Đêm Trăng Máu` (thắng 10 ván, 500 xu, 7 ngày). `tbr nv sukien` xem các việc đặt được.
+- Tiến độ tự cộng khi chơi. `tbr nv` hiện **bảng nhiệm vụ dạng ảnh** với nút **🪙 Nhận tất cả**; `tbr nv nhan` để nhận nhanh.
+- Danh hiệu mới: *Kẻ Cày Thuê* (20 nhiệm vụ), *Thợ Săn Tiền Thưởng* (75 nhiệm vụ), *Tay Súng Lạnh Lùng* (thắng 10 ván ổ quay).
 
 ## Cược xu giữa người chơi
 Tạo phòng PvP / nhiều người / giải đấu kèm mức cược: `/br create ... cuoc:200` hoặc `tbr tao pvp 4 200xu`.
@@ -176,7 +194,7 @@ nên không lộ kết quả Kính soi cho cả kênh.
 
 | Lệnh | Bí danh `tbr` | Chức năng |
 |---|---|---|
-| `create <pvp\|multi\|solo\|giai> [máu] [on] [de\|thuong\|acmong]` | `tao` | Tạo phòng (`on` = bật nhạc/âm thanh voice, độ khó cho solo) |
+| `create <pvp\|multi\|solo\|giai> [máu] [on] [de\|thuong\|acmong] [sung\|sung5] [200xu]` | `tao` | Tạo phòng (`on` = bật nhạc/âm thanh voice, độ khó cho solo, `sung` = bàn ổ quay) |
 | `join` / `leave` | `vao` / `roi` | Vào / rời phòng |
 | `start` | `batdau` | Bắt đầu |
 | `inventory` | `do`, `inv`, `kho` | Kho đồ |
@@ -191,11 +209,13 @@ nên không lộ kết quả Kính soi cho cả kênh.
 | `nhac [chude\|cang\|thang\|thua]` | `music` | Nghe nhạc nền |
 | `help` | `luat` | Luật chơi |
 | `backupdb <backup\|list\|restore> [id]` | `backup` | Sao lưu dữ liệu |
+| `nv [nhan\|server\|sukien]` | `nhiemvu`, `q` | Bảng nhiệm vụ / nhận thưởng |
+| `nv tao <việc> <số lần> <xu> [ngày] <tên>` · `nv xoa <số>` | | Admin tạo / xoá nhiệm vụ server |
 
 ### Tham số lệnh gạch chéo
 | Lệnh | Chức năng |
 |---|---|
-| `/br create che_do mau am_thanh do_kho` | Tạo phòng: PvP, Nhiều người (2–4), Solo với Nhà Cái, Giải đấu (2–8) |
+| `/br create che_do mau am_thanh do_kho cuoc ban` | Tạo phòng: PvP, Nhiều người (2–4), Solo với Nhà Cái, Giải đấu (2–8) |
 | `/br join` · `/br leave` | Vào / rời phòng chờ (hoặc bấm nút) |
 | `/br start` | Bắt đầu (chủ phòng) |
 | `/br inventory` | Kho đồ + nút dùng vật phẩm (chỉ bạn thấy) |
@@ -208,6 +228,8 @@ nên không lộ kết quả Kính soi cho cả kênh.
 | `/br nhac [bai]` | Gửi bản nhạc nền |
 | `/br backupdb` | Sao lưu / danh sách / khôi phục dữ liệu qua kênh Discord (admin) |
 | `/br help` | Luật chơi |
+| `/nv xem` · `/nv nhan` | Bảng nhiệm vụ (ảnh) · nhận thưởng |
+| `/nv tao` · `/nv xoa` · `/nv server` · `/nv sukien` | Nhiệm vụ server (admin tạo / xoá) |
 
 Trong ván có 4 nút: **Lật cho mình**, **Lật cho đối thủ** (từ 3 người trở lên sẽ hiện menu chọn mục tiêu), **Vật phẩm**, **Diễn biến**.
 
@@ -219,6 +241,11 @@ game/dealer_weights.json  trọng số Nhà Cái sau huấn luyện
 scripts/train_dealer.py   huấn luyện Nhà Cái bằng tự đấu
 game/tournament.py  nhánh đấu loại trực tiếp (miễn đấu, rút lui)
 game/progress.py    xu, danh hiệu, cửa hàng
+game/quests.py      nhiệm vụ ngày / tuần / server
+game/skins.py       đổi lời kể giữa bàn bài và bàn ổ quay
+render/gun_art.py   vẽ ổ quay, GIF lên cò / ĐÙNG! / CẠCH.
+render/cards_art.py ảnh bảng nhiệm vụ + thẻ hồ sơ
+bot/quests.py       lệnh /nv
 render/art.py       vẽ emoji, lá bài, bàn chơi, mọi GIF
 render/sfx.py       tổng hợp âm thanh .wav
 render/music.py     soạn 4 bản nhạc nền bằng numpy

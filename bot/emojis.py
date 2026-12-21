@@ -12,6 +12,7 @@ log = logging.getLogger("banrui.emoji")
 EMOJI_DIR = art.ROOT / "assets" / "emojis"
 
 FALLBACK = {
+    "br_gun": "🔫", "br_bullet": "🔴", "br_chamber": "⚪",
     "br_red": "🟥", "br_black": "⬛", "br_back": "🎴", "br_hp": "❤️", "br_hp_empty": "🖤",
     "br_lens": "🔍", "br_pill": "💊", "br_radar": "📻", "br_mystery": "🃏", "br_hourglass": "⏳",
     "br_dealer": "🎩", "br_skull": "💀", "br_crown": "👑", "br_chain": "⛓️", "br_x2": "✖️",

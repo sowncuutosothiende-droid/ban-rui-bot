@@ -1122,6 +1122,8 @@ class BoardView:
     double: bool
     invert: bool
     banner: str = ""
+    skin: str = "bai"
+    chambers: int = 6
 
 
 @lru_cache(maxsize=32)
@@ -1150,20 +1152,34 @@ def render_board(view: BoardView) -> bytes:
     bw, bh = 800, 450
     f = background(bw, bh, 3.0).copy()
     d = ImageDraw.Draw(f, "RGBA")
-    shadow_text(f, (bw // 2, 34), f"BÀN RỦI  ·  VÒNG {view.round_no}", title_font(34), BONE, BLOOD)
+    shadow_text(f, (bw // 2, 34), f"{'Ổ QUAY' if view.skin == 'sung' else 'BÀN RỦI'}  ·  VÒNG {view.round_no}", title_font(34), BONE, BLOOD)
 
+    n = view.deck_left
+    if view.skin == "sung":
+        from .gun_art import cylinder  # import muộn: gun_art phụ thuộc art
+        k = max(view.chambers, 1)
+        fired = max(0, k - n)
+        states = [None if i < fired else "hidden" for i in range(k)]
+        f.alpha_composite(cylinder(k, states, 120, angle=fired * math.tau / k), (bw // 2 - 60, 84))
+        text_center(d, (bw / 2, 214), f"{n} viên trong ổ" if n else "Ổ ĐÃ TRỐNG", body_font(16), (210, 160, 150))
+        if view.last_card:
+            em = _emoji_small("br_bullet" if view.last_card == "red" else "br_chamber", 52)
+            f.alpha_composite(em, (bw // 2 + 184, 120))
+            text_center(d, (bw / 2 + 210, 186), "phát vừa rồi", body_font(12, False), ASH)
     # xấp bài úp ở giữa
     back = card("back", 54)
-    n = view.deck_left
-    if n:
+    if view.skin == "sung":
+        pass
+    elif n:
         total_w = min(n, 8) * 22 + 54
         x0 = bw / 2 - total_w / 2 + 27
         for i in range(n):
             place_card(f, back, x0 + i * 22, 150, rot=(i - n / 2) * 1.5, shadow=True)
     else:
         text_center(d, (bw / 2, 150), "HẾT BÀI", title_font(26), ASH)
-    text_center(d, (bw / 2, 210), f"{n} lá úp", body_font(16), (210, 160, 150))
-    if view.last_card:
+    if view.skin != "sung":
+        text_center(d, (bw / 2, 210), f"{n} lá úp", body_font(16), (210, 160, 150))
+    if view.last_card and view.skin != "sung":
         lc = card(view.last_card, 44)
         place_card(f, lc, bw / 2 + 210, 150, rot=12)
         text_center(d, (bw / 2 + 210, 200), "lá vừa lật", body_font(12, False), ASH)
@@ -1240,3 +1256,11 @@ def png_bytes(img: Image.Image) -> bytes:
     buf = io.BytesIO()
     img.save(buf, "PNG")
     return buf.getvalue()
+
+
+def _register_gun_emojis() -> None:
+    from .gun_art import GUN_EMOJIS
+    EMOJI_BUILDERS.update(GUN_EMOJIS)
+
+
+_register_gun_emojis()

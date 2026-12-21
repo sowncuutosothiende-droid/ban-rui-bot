@@ -12,11 +12,13 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from game import progress
+from game import progress, quests
 from game.dealer import DEALER_ID, DEALER_NAME, DIFFICULTY, line
 from game.engine import ITEM_INFO, MYSTERY_TEXT, ROUND_EVENTS, Player
 from game.minigames import MAX_BET, MIN_BET, POT_FEE, pot_after_fee
-from render import music
+from PIL import Image
+
+from render import cards_art, music
 from game.tournament import Tournament
 from storage.stats import StatsDB
 
@@ -37,6 +39,15 @@ MODES = {
 LOBBY_TIMEOUT = 600
 
 
+WEAPONS = {"bai": "🎴 Xấp bài", "sung6": "🔫 Ổ quay 6 viên", "sung5": "🔫 Ổ quay 5 viên"}
+
+
+def weapon_kwargs(weapon: str) -> dict:
+    if weapon.startswith("sung"):
+        return {"skin": "sung", "chambers": int(weapon[4:] or 6)}
+    return {"skin": "bai"}
+
+
 @dataclass
 class Lobby:
     channel_id: int
@@ -47,6 +58,7 @@ class Lobby:
     players: list[discord.abc.User] = field(default_factory=list)
     difficulty: str = "thuong"
     bet: int = 0              # mỗi người góp bao nhiêu xu vào hũ (0 = không cược)
+    weapon: str = "bai"       # "bai" | "sung6" | "sung5"
     message: discord.Message | None = None
     expire_task: asyncio.Task | None = None
 
@@ -58,8 +70,9 @@ class Lobby:
 
 class TournamentRun:
     def __init__(self, cog: "TableCog", channel: discord.abc.Messageable, members: dict[int, discord.abc.User],
-                 hp: int, voice: VoiceFx | None, stakes: dict[int, int] | None = None) -> None:
+                 hp: int, voice: VoiceFx | None, stakes: dict[int, int] | None = None, weapon: str = "bai") -> None:
         self.cog = cog
+        self.weapon = weapon
         self.channel = channel
         self.members = members
         self.hp = hp
@@ -89,7 +102,8 @@ class TournamentRun:
         names = {1: "Chung kết", 2: "Bán kết", 4: "Tứ kết"}
         sub = names.get(len(self.tour.current_round), f"Vòng {rnd_no}")
         self.session = GameSession(self.cog, self.channel, players, self.members, mode="tournament",
-                                   voice=self.voice, on_end=self.match_done, subtitle=sub)
+                                   voice=self.voice, on_end=self.match_done, subtitle=sub,
+                                   **weapon_kwargs(self.weapon))
         self.cog.sessions[self.channel.id] = self.session  # type: ignore[attr-defined]
         await self.session.start()
 
@@ -110,6 +124,8 @@ class TournamentRun:
         if champ:
             stats = self.cog.stats
             stats.record_tournament(champ[0], champ[1], coins=progress.TOURNAMENT_PRIZE)
+            quests.track(stats, champ[0], champ[1], getattr(getattr(self.channel, "guild", None), "id", None),
+                         "tournament_won")
             got = stats.grant_title(champ[0], champ[1], "vo_dich")
             prize = f"{self.cog.emojis('br_coin')} +{progress.TOURNAMENT_PRIZE} xu"
             if got:
@@ -119,14 +135,16 @@ class TournamentRun:
         else:
             e.add_field(name="Nhà vô địch", value="Không ai. Bàn thắng tất cả.")
         pot_line = settle_pot(self.cog, self.stakes, champ[0] if champ else None,
-                              self.members.get(champ[0]).display_name if champ and self.members.get(champ[0]) else "")
+                              self.members.get(champ[0]).display_name if champ and self.members.get(champ[0]) else "",
+                              getattr(getattr(self.channel, "guild", None), "id", None))
         self.stakes = {}
         if pot_line:
             e.add_field(name="💰 Hũ cược", value=pot_line, inline=False)
         await self.channel.send(embed=e, file=self.cog.emoji_file("br_crown", "crown.png"))
 
 
-def settle_pot(cog: "TableCog", stakes: dict[int, int], winner_id: int | None, winner_name: str) -> str | None:
+def settle_pot(cog: "TableCog", stakes: dict[int, int], winner_id: int | None, winner_name: str,
+               guild_id: int | None = None) -> str | None:
     """Trả hũ cược cho người thắng (trừ phí bàn). Không có người thắng là người -> trả lại xu cho mọi người."""
     pot = sum(stakes.values())
     if not pot:
@@ -139,6 +157,9 @@ def settle_pot(cog: "TableCog", stakes: dict[int, int], winner_id: int | None, w
     net, fee = pot_after_fee(pot)
     cog.stats.win_pot(winner_id, winner_name, net)
     line = f"{C} <@{winner_id}> ăn trọn hũ **{net}** xu (hũ {pot}, phí bàn {fee})."
+    done = quests.track(cog.stats, winner_id, winner_name, guild_id, "pot_won")
+    if done:
+        line += "\n" + quests.notice(done, cog.prefix_hint)
     for t in cog.unlock_titles(winner_id, winner_name):
         line += f"\n🎖️ Danh hiệu mới: {cog.title_label(t.id)}"
     return line
@@ -242,6 +263,7 @@ class TableCog(commands.Cog):
                          + (f"**💰 Cược:** {self.emojis('br_coin')} **{lobby.bet}** xu mỗi người · hũ hiện tại "
                             f"**{lobby.bet * len(lobby.players)}** xu (người thắng ăn hết, trừ {int(POT_FEE * 100)}% phí bàn)\n"
                             if lobby.bet else "")
+                         + f"**Bàn chơi:** {WEAPONS[lobby.weapon]}\n"
                          + f"**Âm thanh voice:** {'bật 🔊' if lobby.sound else 'tắt'}\n\n"
                          f"**Ghế ({len(lobby.players)}/{hi}):**\n{seats or '—'}"),
             color=COLOR,
@@ -330,7 +352,7 @@ class TableCog(commands.Cog):
         voice = await VoiceFx.connect(lobby.host) if lobby.sound else None
         members = {u.id: u for u in lobby.players}
         if lobby.mode == "tournament":
-            run = TournamentRun(self, channel, members, lobby.hp, voice, stakes)  # type: ignore[arg-type]
+            run = TournamentRun(self, channel, members, lobby.hp, voice, stakes, lobby.weapon)  # type: ignore[arg-type]
             self.tournaments[lobby.channel_id] = run
             asyncio.create_task(self._safe(run.advance(), lobby.channel_id))
             return None
@@ -339,7 +361,7 @@ class TableCog(commands.Cog):
             players.append(Player(DEALER_ID, DEALER_NAME, lobby.hp, is_ai=True))
         random.shuffle(players)
         s = GameSession(self, channel, players, members, mode=lobby.mode, voice=voice,  # type: ignore[arg-type]
-                        difficulty=lobby.difficulty, stakes=stakes)
+                        difficulty=lobby.difficulty, stakes=stakes, **weapon_kwargs(lobby.weapon))
         self.sessions[lobby.channel_id] = s
         asyncio.create_task(self._safe(s.start(), lobby.channel_id))
         return None
@@ -357,6 +379,11 @@ class TableCog(commands.Cog):
                         self.stats.add_coins(uid, "", amt)
                     holder.stakes = {}
 
+    @property
+    def prefix_hint(self) -> str:
+        p = getattr(self.bot, "prefix", "t")
+        return f"{p}br" if p else "/br"
+
     def find_session(self, it: discord.Interaction) -> GameSession | None:
         return self.sessions.get(it.channel_id or 0)
 
@@ -365,12 +392,14 @@ class TableCog(commands.Cog):
     @app_commands.describe(che_do="Chế độ chơi", mau="Số sinh lực mỗi người (2–6)",
                            am_thanh="Bot vào kênh voice của bạn để phát nhạc nền + hiệu ứng",
                            do_kho="Độ khó Nhà Cái (chỉ chế độ solo) — khó hơn thưởng nhiều xu hơn",
-                           cuoc="Mỗi người góp bao nhiêu xu vào hũ — người thắng ăn hết (không dùng cho solo)")
+                           cuoc="Mỗi người góp bao nhiêu xu vào hũ — người thắng ăn hết (không dùng cho solo)",
+                           ban="Kiểu bàn: xấp bài, hay ổ quay 5/6 viên")
     @app_commands.choices(che_do=[app_commands.Choice(name=v[3], value=k) for k, v in MODES.items()],
-                          do_kho=[app_commands.Choice(name=f"{v[0]} (xu x{v[2]:g})", value=k) for k, v in DIFFICULTY.items()])
+                          do_kho=[app_commands.Choice(name=f"{v[0]} (xu x{v[2]:g})", value=k) for k, v in DIFFICULTY.items()],
+                          ban=[app_commands.Choice(name=v, value=k) for k, v in WEAPONS.items()])
     async def create(self, it: discord.Interaction, che_do: app_commands.Choice[str], mau: app_commands.Range[int, 2, 6] | None = None,
                      am_thanh: bool = False, do_kho: app_commands.Choice[str] | None = None,
-                     cuoc: app_commands.Range[int, 0, MAX_BET] = 0) -> None:
+                     cuoc: app_commands.Range[int, 0, MAX_BET] = 0, ban: app_commands.Choice[str] | None = None) -> None:
         if it.channel_id is None:
             return
         err = self.busy_here(it.channel_id)
@@ -389,7 +418,8 @@ class TableCog(commands.Cog):
             await it.response.send_message(f"Bạn chỉ có {self.stats.coins(it.user.id)} xu, không đủ cược {cuoc}.", ephemeral=True)
             return
         lobby = Lobby(it.channel_id, it.user, mode, mau or MODES[mode][2], am_thanh, [it.user],
-                      difficulty=do_kho.value if do_kho else "thuong", bet=cuoc or 0)
+                      difficulty=do_kho.value if do_kho else "thuong", bet=cuoc or 0,
+                      weapon=ban.value if ban else "bai")
         self.lobbies[it.channel_id] = lobby
         if mode == "solo":
             await it.response.send_message(f"{self.emojis('br_dealer')} *Nhà Cái kéo ghế đối diện cho bạn...* "
@@ -488,25 +518,16 @@ class TableCog(commands.Cog):
         user = nguoi_choi or it.user
         st = self.stats.get(user.id)
         e = discord.Embed(title=f"📊 Hồ sơ của {user.display_name}", color=COLOR)
-        e.set_thumbnail(url=user.display_avatar.url)
-        if not st or not st["games"]:
+        card: discord.File | None = None
+        if not st:
             e.description = "Chưa từng ngồi vào bàn. Nhà Cái vẫn đang chờ."
+            e.set_thumbnail(url=user.display_avatar.url)
         else:
-            rate = st["wins"] / st["games"]
-            filled = round(rate * 10)
-            bar = self.emojis("br_hp") * filled + self.emojis("br_hp_empty") * (10 - filled)
-            e.description = f"**Tỉ lệ thắng:** {rate:.0%}\n{bar}"
-            e.add_field(name="Ván", value=f"{st['games']}  ({st['wins']}W / {st['losses']}L)")
-            e.add_field(name="Thắng Nhà Cái", value=str(st["dealer_wins"]))
-            e.add_field(name="Cúp giải đấu", value=f"{self.emojis('br_crown')} {st['tournaments_won']}")
-            e.add_field(name="Lá đỏ gây ra", value=f"{self.emojis('br_red')} {st['reds_dealt']}")
-            e.add_field(name="Lá đỏ dính phải", value=f"{self.emojis('br_skull')} {st['reds_taken']}")
-            e.add_field(name="Vật phẩm đã dùng", value=f"{self.emojis('br_mystery')} {st['items_used']}")
-            e.add_field(name="Chuỗi thắng", value=f"🔥 {st['streak']} (kỷ lục {st['best_streak']})")
-        if st:
-            e.add_field(name="Ví", value=f"{self.emojis('br_coin')} **{st['coins']}** xu")
-            owned = self.stats.owned_titles(user.id)
-            e.add_field(name="Danh hiệu", value=(self.title_label(st["title"]) or "—") + f"  ({len(owned)}/{len(progress.TITLES)})")
+            await it.response.defer(thinking=True)
+            card = await self.profile_card(user, st)
+            e.set_image(url="attachment://profile.png")
+            e.description = (f"Thua {st['reds_taken']} lá đỏ · dùng {st['items_used']} vật phẩm · "
+                             f"{st.get('surrenders', 0)} lần đầu hàng")
         top = self.stats.top(5, by=bang.value if bang else "wins")
         if top:
             medals = ["🥇", "🥈", "🥉", "4.", "5."]
@@ -516,7 +537,24 @@ class TableCog(commands.Cog):
                 rows = [f"{medals[i]} **{r['name']}** — {r['wins']} thắng / {r['games']} ván" for i, r in enumerate(top)]
             e.add_field(name="🏆 Bảng xếp hạng" + (" (giàu nhất)" if bang and bang.value == "coins" else ""),
                         inline=False, value="\n".join(rows))
-        await it.response.send_message(embed=e)
+        if card is not None:
+            await it.followup.send(embed=e, file=card)
+        else:
+            await it.response.send_message(embed=e)
+
+    async def profile_card(self, user: discord.abc.User, st: dict) -> discord.File:
+        avatar = None
+        try:
+            data = await user.display_avatar.replace(size=128, static_format="png").read()
+            avatar = Image.open(io.BytesIO(data)).convert("RGBA")
+        except Exception:  # noqa: BLE001 — avatar chỉ để trang trí
+            pass
+        t = progress.TITLES.get(st.get("title") or "")
+        rank = next((i + 1 for i, r in enumerate(self.stats.top(10, by="coins")) if r.get("user_id") == user.id), None)
+        pd = cards_art.ProfileData(user.display_name, avatar, t.name if t else "", t.tier if t else "", st,
+                                   len(self.stats.owned_titles(user.id)), len(progress.TITLES), rank)
+        png = await asyncio.to_thread(cards_art.render_profile, pd)
+        return discord.File(io.BytesIO(png), filename="profile.png")
 
     @br.command(name="backupdb", description="Sao lưu / khôi phục dữ liệu thống kê qua kênh Discord (admin)")
     @app_commands.describe(hanh_dong="Việc cần làm", ma_tin_nhan="ID tin nhắn sao lưu muốn khôi phục (bỏ trống = bản mới nhất)")
@@ -604,8 +642,12 @@ class TableCog(commands.Cog):
             await it.response.send_message(f"Hôm nay bạn đã điểm danh rồi ({streak} ngày liên tiếp). Mai quay lại nhé — Nhà Cái nhớ mặt bạn.",
                                            ephemeral=True)
             return
+        done = quests.track(self.stats, it.user.id, it.user.display_name, it.guild_id, "daily")
+        extra = ("\n" + quests.notice(done, self.prefix_hint)) if done else \
+            f"\n📜 Nhiệm vụ hôm nay: `{self.prefix_hint} nv`"
         await it.response.send_message(
-            f"{C} {it.user.mention} nhận **{gain}** xu · chuỗi điểm danh **{streak}** ngày · ví: **{self.stats.coins(it.user.id)}** xu")
+            f"{C} {it.user.mention} nhận **{gain}** xu · chuỗi điểm danh **{streak}** ngày · "
+            f"ví: **{self.stats.coins(it.user.id)}** xu{extra}")
 
     @br.command(name="danhhieu", description="Xem / đeo danh hiệu")
     @app_commands.describe(deo="Mã hoặc tên danh hiệu muốn đeo (bỏ trống = xem danh sách)")

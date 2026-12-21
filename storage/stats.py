@@ -13,7 +13,8 @@ BASE_FIELDS = ("games", "wins", "losses", "dealer_wins", "reds_dealt", "reds_tak
                "items_used", "surrenders", "tournaments_won")
 # cột thêm ở bản cập nhật — tự ALTER TABLE khi mở DB cũ
 EXTRA_FIELDS = ("coins", "streak", "best_streak", "flawless", "clutch", "nightmare_wins", "daily_streak",
-                "mg_played", "mg_profit", "best_pot", "pots_won")
+                "mg_played", "mg_profit", "best_pot", "pots_won", "quests_done",
+                "gun_games", "gun_wins")
 FIELDS = BASE_FIELDS + EXTRA_FIELDS
 TEXT_FIELDS = ("title", "daily_day")
 
@@ -40,6 +41,12 @@ class StatsDB:
                           "unsure_total INTEGER NOT NULL DEFAULT 0)")
         self.conn.execute("CREATE TABLE IF NOT EXISTS owned_titles (user_id INTEGER NOT NULL, title_id TEXT NOT NULL, "
                           "PRIMARY KEY (user_id, title_id))")
+        self.conn.execute("CREATE TABLE IF NOT EXISTS quest_progress (user_id INTEGER NOT NULL, period TEXT NOT NULL, "
+                          "quest_id TEXT NOT NULL, progress INTEGER NOT NULL DEFAULT 0, claimed INTEGER NOT NULL DEFAULT 0, "
+                          "PRIMARY KEY (user_id, period, quest_id))")
+        self.conn.execute("CREATE TABLE IF NOT EXISTS server_quests (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                          "guild_id INTEGER NOT NULL, title TEXT NOT NULL, event TEXT NOT NULL, target INTEGER NOT NULL, "
+                          "reward INTEGER NOT NULL, expires TEXT NOT NULL, created_by INTEGER NOT NULL DEFAULT 0)")
         self.conn.commit()
 
     def _ensure(self, user_id: int, name: str) -> None:
@@ -56,13 +63,15 @@ class StatsDB:
     # ------------------------------------------------------------ trận đấu
     def record_game(self, user_id: int, name: str, *, won: bool, vs_dealer: bool, reds_dealt: int,
                     reds_taken: int, items_used: int, surrendered: bool, coins: int = 0,
-                    flawless: bool = False, clutch: bool = False, nightmare: bool = False) -> dict:
+                    flawless: bool = False, clutch: bool = False, nightmare: bool = False,
+                    gun: bool = False) -> dict:
         """Ghi kết quả 1 ván, trả về thống kê mới (đã tính chuỗi thắng)."""
         self._bump(user_id, name, games=1, wins=int(won), losses=int(not won),
                    dealer_wins=int(won and vs_dealer), reds_dealt=reds_dealt, reds_taken=reds_taken,
                    items_used=items_used, surrenders=int(surrendered), coins=coins,
                    flawless=int(won and flawless), clutch=int(won and clutch),
-                   nightmare_wins=int(won and vs_dealer and nightmare))
+                   nightmare_wins=int(won and vs_dealer and nightmare),
+                   gun_games=int(gun), gun_wins=int(won and gun))
         with self._lock:
             if won:
                 self.conn.execute("UPDATE stats SET streak = streak + 1, best_streak = MAX(best_streak, streak + 1) "
@@ -152,6 +161,69 @@ class StatsDB:
             self.version += 1
 
     # ------------------------------------------------------------ danh hiệu
+    # ------------------------------------------------------------ nhiệm vụ
+    def quest_rows(self, user_id: int, periods: list[str]) -> dict[tuple[str, str], tuple[int, bool]]:
+        if not periods:
+            return {}
+        q = ",".join("?" * len(periods))
+        rows = self.conn.execute(f"SELECT period, quest_id, progress, claimed FROM quest_progress "
+                                 f"WHERE user_id = ? AND period IN ({q})", (user_id, *periods)).fetchall()
+        return {(r[0], r[1]): (r[2], bool(r[3])) for r in rows}
+
+    def quest_add(self, user_id: int, name: str, period: str, quest_id: str, n: int) -> int:
+        with self._lock:
+            self.conn.execute("INSERT INTO quest_progress (user_id, period, quest_id, progress) VALUES (?, ?, ?, ?) "
+                              "ON CONFLICT(user_id, period, quest_id) DO UPDATE SET progress = progress + excluded.progress",
+                              (user_id, period, quest_id, n))
+            self.conn.commit()
+            self.version += 1
+            return self.conn.execute("SELECT progress FROM quest_progress WHERE user_id = ? AND period = ? AND quest_id = ?",
+                                     (user_id, period, quest_id)).fetchone()[0]
+
+    def quest_claim(self, user_id: int, period: str, quest_id: str, *, force: bool = False) -> bool:
+        """Đánh dấu đã nhận. Trả False nếu đã nhận rồi (chống bấm 2 lần). force: tạo dòng nếu chưa có."""
+        with self._lock:
+            if force:
+                self.conn.execute("INSERT OR IGNORE INTO quest_progress (user_id, period, quest_id) VALUES (?, ?, ?)",
+                                  (user_id, period, quest_id))
+            cur = self.conn.execute("UPDATE quest_progress SET claimed = 1 WHERE user_id = ? AND period = ? "
+                                    "AND quest_id = ? AND claimed = 0", (user_id, period, quest_id))
+            self.conn.commit()
+            self.version += 1
+            return cur.rowcount == 1
+
+    def bump_quests_done(self, user_id: int, name: str, n: int) -> None:
+        if n:
+            self._bump(user_id, name, quests_done=n)
+
+    def add_server_quest(self, guild_id: int, title: str, event: str, target: int, reward: int,
+                         expires: str, created_by: int) -> int:
+        with self._lock:
+            cur = self.conn.execute("INSERT INTO server_quests (guild_id, title, event, target, reward, expires, created_by) "
+                                    "VALUES (?, ?, ?, ?, ?, ?, ?)", (guild_id, title, event, target, reward, expires, created_by))
+            self.conn.commit()
+            self.version += 1
+            return int(cur.lastrowid)
+
+    def server_quests(self, guild_id: int, today_iso: str) -> list[dict]:
+        cur = self.conn.execute("SELECT * FROM server_quests WHERE guild_id = ? AND expires >= ? ORDER BY id",
+                                (guild_id, today_iso))
+        cols = [c[0] for c in cur.description]
+        return [dict(zip(cols, r)) for r in cur.fetchall()]
+
+    def server_quest(self, quest_id: int) -> dict | None:
+        cur = self.conn.execute("SELECT * FROM server_quests WHERE id = ?", (quest_id,))
+        r = cur.fetchone()
+        return dict(zip([c[0] for c in cur.description], r)) if r else None
+
+    def delete_server_quest(self, guild_id: int, quest_id: int) -> bool:
+        with self._lock:
+            cur = self.conn.execute("DELETE FROM server_quests WHERE id = ? AND guild_id = ?", (quest_id, guild_id))
+            self.conn.execute("DELETE FROM quest_progress WHERE period = ?", (f"s{quest_id}",))
+            self.conn.commit()
+            self.version += 1
+            return cur.rowcount == 1
+
     def owned_titles(self, user_id: int) -> set[str]:
         return {r[0] for r in self.conn.execute("SELECT title_id FROM owned_titles WHERE user_id = ?", (user_id,))}
 

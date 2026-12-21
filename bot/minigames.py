@@ -11,6 +11,8 @@ import random
 from typing import TYPE_CHECKING
 
 import discord
+
+from game import quests
 from discord import app_commands
 from discord.ext import commands
 
@@ -91,6 +93,13 @@ class MiniCog(commands.Cog, name="BànRủiMiniGame"):
         else:
             line = f"{C} **-{bet}** xu"
         line += f" · ví: **{self.stats.coins(user.id)}**"
+        gid = getattr(getattr(user, "guild", None), "id", None)
+        done = quests.track(self.stats, user.id, user.display_name, gid, "mg_played")
+        done += quests.track(self.stats, user.id, user.display_name, gid, "mg_bet", bet)
+        if paid > bet:
+            done += quests.track(self.stats, user.id, user.display_name, gid, "duel_won" if pot else "mg_won")
+        if done:
+            line += "\n" + quests.notice(done, self.table.prefix_hint)
         for t in self.table.unlock_titles(user.id, user.display_name):
             line += f"\n🎖️ Danh hiệu mới: {self.table.title_label(t.id)} — *{t.how}*"
         return line
