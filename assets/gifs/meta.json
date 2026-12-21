@@ -24,6 +24,31 @@
   "impact": 1868,
   "total": 5668
  },
+ "gun_suspense.gif": {},
+ "gun_reveal_red.gif": {
+  "total": 4082,
+  "impact": 1116
+ },
+ "gun_reveal_red_tease.gif": {
+  "total": 5726,
+  "impact": 2760
+ },
+ "gun_reveal_red_inverted.gif": {
+  "total": 4882,
+  "impact": 1916
+ },
+ "gun_reveal_black.gif": {
+  "total": 3846,
+  "impact": 1116
+ },
+ "gun_reveal_black_tease.gif": {
+  "total": 5490,
+  "impact": 2760
+ },
+ "gun_reveal_black_inverted.gif": {
+  "total": 4646,
+  "impact": 1916
+ },
  "item_lens.gif": {
   "total": 2718
  },

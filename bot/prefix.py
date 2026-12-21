@@ -20,11 +20,13 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from game import quests
 from game.minigames import MAX_BET
 
 if TYPE_CHECKING:
     from .cog import TableCog
     from .minigames import MiniCog
+    from .quests import QuestCog
 
 log = logging.getLogger("banrui.prefix")
 
@@ -50,6 +52,11 @@ COLOR_ALIASES = {"do": "red", "đỏ": "red", "red": "red", "d": "red",
                  "den": "black", "đen": "black", "black": "black", "b": "black"}
 TX_ALIASES = {"tai": "tai", "tài": "tai", "t": "tai", "xiu": "xiu", "xỉu": "xiu", "x": "xiu",
               "bao": "bao", "bão": "bao", "triple": "bao"}
+WEAPON_ALIASES = {
+    "sung": "sung6", "súng": "sung6", "gun": "sung6", "sung6": "sung6", "súng6": "sung6", "6vien": "sung6",
+    "oquay": "sung6", "revolver": "sung6", "sung5": "sung5", "súng5": "sung5", "gun5": "sung5", "5vien": "sung5",
+    "bai": "bai", "bài": "bai", "card": "bai",
+}
 ON_WORDS = {"on", "bat", "co", "yes", "true", "1", "amthanh", "sound"}
 OFF_WORDS = {"off", "tat", "khong", "no", "false", "0"}
 
@@ -119,6 +126,7 @@ class PrefixInteraction:
         self.channel = ctx.channel
         self.channel_id = ctx.channel.id
         self.guild = ctx.guild
+        self.guild_id = ctx.guild.id if ctx.guild else None
         self.response = _Response(self)
         self.followup = _Followup(self)
         self._last: discord.Message | None = None
@@ -166,11 +174,13 @@ def _choice(command: app_commands.Command, param: str, value: str) -> app_comman
 
 
 class PrefixCog(commands.Cog, name="BànRủiPrefix"):
-    def __init__(self, bot: commands.Bot, table: "TableCog", prefix: str, mini: "MiniCog | None" = None) -> None:
+    def __init__(self, bot: commands.Bot, table: "TableCog", prefix: str, mini: "MiniCog | None" = None,
+                 quest: "QuestCog | None" = None) -> None:
         self.bot = bot
         self.table = table
         self.prefix = prefix
         self.mini = mini
+        self.quest = quest
 
     async def _run_mini(self, ctx: commands.Context, name: str, *args: Any) -> None:
         if self.mini is None:
@@ -215,6 +225,7 @@ class PrefixCog(commands.Cog, name="BànRủiPrefix"):
             f"`{p}br tao pvp [máu]` — đấu 1-1\n"
             f"`{p}br tao multi [máu]` — 2–4 người\n"
             f"`{p}br tao solo [máu] [de|thuong|acmong]` — đấu Nhà Cái\n"
+            f"Thêm `sung` / `sung5` để chơi bằng 🔫 **ổ quay 6/5 viên** thay xấp bài\n"
             f"`{p}br tao giai [máu]` — giải đấu 2–8 người\n"
             f"Thêm `on` để bot vào voice phát âm thanh · máu 2–6\n"
             f"`{p}br vao` · `{p}br roi` · `{p}br batdau` (chủ phòng)"))
@@ -229,6 +240,9 @@ class PrefixCog(commands.Cog, name="BànRủiPrefix"):
             f"`{p}br danhhieu [mã]` — xem/đeo danh hiệu\n"
             f"`{p}br shop` · `{p}br mua <mã>` — cửa hàng danh hiệu\n"
             f"`{p}br nhac [chude|cang|thang|thua]` — nghe nhạc nền"))
+        e.add_field(name="📜 Nhiệm vụ (cày xu)", inline=False, value=(
+            f"`{p}br nv` — bảng nhiệm vụ ngày/tuần/server · `{p}br nv nhan` — nhận thưởng\n"
+            f"Admin: `{p}br nv tao thang 10 500 7 Tên` · `{p}br nv xoa <số>` · `{p}br nv sukien`"))
         e.add_field(name="🎰 Mini game (cược xu)", inline=False, value=(
             f"`{p}br lat do 100` Đỏ/Đen · `{p}br tx tai 100` Tài Xỉu · `{p}br ct 100` Cao Thấp\n"
             f"`{p}br dm 100 3` Bãi Bài Đỏ · `{p}br quay 100` Vòng quay · `{p}br ruong 100` Rương\n"
@@ -267,8 +281,12 @@ class PrefixCog(commands.Cog, name="BànRủiPrefix"):
         sound = False
         diff: str | None = None
         bet = 0
+        weapon: str | None = None
         for o in opts:
             ol = o.lower()
+            if ol in WEAPON_ALIASES:
+                weapon = WEAPON_ALIASES[ol]
+                continue
             m = re.fullmatch(r"(?:cuoc=?|cược=?|xu=?)?(\d+)(k?)(?:xu)?", ol)
             if m and (ol.startswith(("cuoc", "cược", "xu")) or ol.endswith(("xu", "k"))):
                 bet = int(m.group(1)) * (1000 if m.group(2) else 1)
@@ -286,14 +304,15 @@ class PrefixCog(commands.Cog, name="BànRủiPrefix"):
             elif ol in OFF_WORDS:
                 sound = False
             else:
-                await ctx.reply(f"Không hiểu tuỳ chọn `{o}`. Dùng số máu (2–6), `on`/`off` cho âm thanh, `de`/`thuong`/`acmong` cho độ khó, `100xu` để cược.", mention_author=False)
+                await ctx.reply(f"Không hiểu tuỳ chọn `{o}`. Dùng số máu (2–6), `on`/`off` cho âm thanh, `de`/`thuong`/`acmong` cho độ khó, `100xu` để cược, `sung`/`sung5` cho ổ quay.", mention_author=False)
                 return
         cmd = self.table.br.get_command("create")
         if bet > MAX_BET:
             await ctx.reply(f"Cược tối đa {MAX_BET} xu.", mention_author=False)
             return
         await self._run(ctx, "create", _choice(cmd, "che_do", mode), hp, sound,  # type: ignore[arg-type]
-                        _choice(cmd, "do_kho", diff) if diff else None, bet)  # type: ignore[arg-type]
+                        _choice(cmd, "do_kho", diff) if diff else None, bet,  # type: ignore[arg-type]
+                        _choice(cmd, "ban", weapon) if weapon else None)
 
     @br.command(name="join", aliases=["vao", "vào"])
     async def join(self, ctx: commands.Context) -> None:
@@ -336,6 +355,52 @@ class PrefixCog(commands.Cog, name="BànRủiPrefix"):
     async def shop(self, ctx: commands.Context, *ten: str) -> None:
         args = [a for a in ten if a.lower() not in ("mua", "buy")]
         await self._run(ctx, "shop", " ".join(args) or None)
+
+    @br.command(name="nv", aliases=["nhiemvu", "nhiệmvụ", "quest", "q"])
+    async def nv(self, ctx: commands.Context, hanh_dong: str = "", *args: str) -> None:
+        if self.quest is None:
+            await ctx.reply("Nhiệm vụ chưa được bật.", mention_author=False)
+            return
+        qc, it, act = self.quest, PrefixInteraction(ctx), hanh_dong.lower()
+        if act in ("", "xem", "ds", "list"):
+            await qc.view.callback(qc, it)  # type: ignore[arg-type]
+        elif act in ("nhan", "nhận", "claim"):
+            await qc.claim.callback(qc, it)  # type: ignore[arg-type]
+        elif act in ("server", "sv"):
+            await qc.list_server.callback(qc, it)  # type: ignore[arg-type]
+        elif act in ("sukien", "sựkiện", "events"):
+            await qc.events.callback(qc, it)  # type: ignore[arg-type]
+        elif act in ("xoa", "xoá", "xóa", "del"):
+            if not args or not args[0].lstrip("#").isdigit():
+                await ctx.reply(f"Dùng: `{self.prefix}br nv xoa <số>`", mention_author=False)
+                return
+            await qc.delete.callback(qc, it, int(args[0].lstrip("#")))  # type: ignore[arg-type]
+        elif act in ("tao", "tạo", "new"):
+            await self._nv_create(ctx, it, list(args))
+        else:
+            await ctx.reply(f"`{self.prefix}br nv` · `nv nhan` · `nv server` · `nv sukien` · "
+                            f"`nv tao <việc> <số lần> <xu> [ngày] <tên>` · `nv xoa <số>`", mention_author=False)
+
+    async def _nv_create(self, ctx: commands.Context, it: "PrefixInteraction", args: list[str]) -> None:
+        usage = (f"Dùng: `{self.prefix}br nv tao <việc> <số lần> <xu> [ngày] <tên nhiệm vụ>`\n"
+                 f"Ví dụ: `{self.prefix}br nv tao thang 10 500 7 Đêm Trăng Máu` · xem các việc: `{self.prefix}br nv sukien`")
+        if len(args) < 4 or not args[1].isdigit() or not args[2].isdigit():
+            await ctx.reply(usage, mention_author=False)
+            return
+        event = quests.resolve_event(args[0])
+        if not event:
+            await ctx.reply(f"Không có việc `{args[0]}`.\n{usage}", mention_author=False)
+            return
+        rest = args[3:]
+        days = 7
+        if len(rest) > 1 and rest[0].isdigit():
+            days = int(rest[0])
+            rest = rest[1:]
+        title = " ".join(rest)
+        qc = self.quest
+        assert qc is not None
+        cmd = qc.create
+        await cmd.callback(qc, it, title, _choice(cmd, "su_kien", event), int(args[1]), int(args[2]), days)  # type: ignore[arg-type]
 
     @br.command(name="mua", aliases=["buy"])
     async def buy(self, ctx: commands.Context, *ten: str) -> None:

@@ -25,6 +25,13 @@ def main() -> None:
         gifs[f"reveal_{color}.gif"] = lambda m, c=color: art.gif_reveal(c, meta=m)
         gifs[f"reveal_{color}_tease.gif"] = lambda m, c=color: art.gif_reveal(c, tease=True, meta=m)
         gifs[f"reveal_{color}_inverted.gif"] = lambda m, c=color: art.gif_reveal(c, inverted=True, meta=m)
+    from render import gun_art
+    gifs["gun_suspense.gif"] = lambda m: gun_art.gif_gun_suspense()
+    for color in ("red", "black"):
+        live = color == "red"
+        gifs[f"gun_reveal_{color}.gif"] = lambda m, lv=live: gun_art.gif_gun_reveal(lv, meta=m)
+        gifs[f"gun_reveal_{color}_tease.gif"] = lambda m, lv=live: gun_art.gif_gun_reveal(lv, tease=True, meta=m)
+        gifs[f"gun_reveal_{color}_inverted.gif"] = lambda m, lv=live: gun_art.gif_gun_reveal(lv, inverted=True, meta=m)
     kinds = ["lens", "pill", "radar", "mystery", "hourglass", "mirror", "amulet", "pact"]
     kinds += ["candle_red", "candle_black"] + [f"dice_{n}" for n in range(1, 7)]
     for kind in kinds:

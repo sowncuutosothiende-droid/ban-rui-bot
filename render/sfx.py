@@ -90,7 +90,47 @@ def shuffle() -> list[float]:
     return out
 
 
+def bang() -> list[float]:
+    """Phát ĐẠN THẬT: tiếng nổ nhiễu dày + đuôi trầm vang."""
+    rng = random.Random(7)
+    out, lp = [], 0.0
+    for i in range(int(1.6 * RATE)):
+        t = i / RATE
+        lp += (rng.uniform(-1, 1) - lp) * 0.18
+        boom = math.sin(2 * math.pi * (70 - 30 * t) * t) * _env(t, 0.002, 0.35)
+        out.append(lp * 3.0 * _env(t, 0.001, 0.09) + boom * 0.8)
+    return out
+
+
+def click() -> list[float]:
+    """Ổ TRỐNG: tiếng búa gõ kim loại khô."""
+    rng = random.Random(11)
+    out = []
+    for i in range(int(0.5 * RATE)):
+        t = i / RATE
+        tick = math.sin(2 * math.pi * 3200 * t) * _env(t, 0.0005, 0.006)
+        ring = math.sin(2 * math.pi * 1250 * t) * _env(t, 0.001, 0.05) * 0.3
+        out.append(tick + ring + rng.uniform(-1, 1) * _env(t, 0.0005, 0.004) * 0.5)
+    return out
+
+
+def spin() -> list[float]:
+    """Xoay ổ quay: chuỗi tiếng tách chậm dần."""
+    out = [0.0] * int(1.5 * RATE)
+    pos, gap = 0, 0.035
+    while pos < len(out) - RATE // 20:
+        for j in range(RATE // 60):
+            t = j / RATE
+            out[pos + j] += math.sin(2 * math.pi * 2600 * t) * _env(t, 0.0005, 0.004)
+        pos += int(gap * RATE)
+        gap *= 1.11
+    return out
+
+
 SOUNDS = {
+    "bang": bang,
+    "click": click,
+    "spin": spin,
     "heartbeat": lambda: heartbeat(),
     "red": sting,
     "black": hush,
