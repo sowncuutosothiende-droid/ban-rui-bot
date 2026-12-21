@@ -1,34 +1,38 @@
 {
   "weights": {
     "attack_p": 0.3,
-    "self_p": 0.6678,
-    "mirror_p": 0.5871,
-    "radar_lo": 0.1744,
-    "radar_hi": 0.6337,
-    "candle_lo": 0.0439,
-    "candle_hi": 0.519,
-    "lens_min_deck": 1.7078,
-    "pact_min_hp": 5.9313,
-    "pact_max_items": 5.0526,
-    "amulet_hp": 4.4309,
-    "mystery_greed": 0.93,
-    "dice_min_hp": 0.0,
-    "pill_missing": 1.5196,
-    "aggr_amulet": 0.3796
+    "self_p": 0.6253,
+    "mirror_p": 0.5553,
+    "radar_lo": 0.0574,
+    "radar_hi": 0.5448,
+    "candle_lo": 0.1842,
+    "candle_hi": 0.9623,
+    "lens_min_deck": 1.4771,
+    "pact_min_hp": 5.3107,
+    "pact_max_items": 2.0099,
+    "amulet_hp": 4.7333,
+    "mystery_greed": 0.907,
+    "dice_min_hp": 0.0474,
+    "pill_missing": 1.4347,
+    "aggr_amulet": 0.5662,
+    "kill_p": 0.0533,
+    "danger_p": 0.0382
   },
-  "score": 0.728,
-  "baseline_score": 0.6106,
+  "score": 0.6895,
+  "baseline_score": 0.6848,
   "win_rates": {
-    "cao_thu": 0.6184,
-    "dem_bai": 0.8119,
-    "hung_hang": 0.7406,
-    "ngau_nhien": 0.9509
+    "cao_thu": 0.6165,
+    "ban_cu": 0.5052,
+    "dem_bai": 0.8297,
+    "hung_hang": 0.7502,
+    "ngau_nhien": 0.9576
   },
   "baseline_win_rates": {
-    "cao_thu": 0.493,
-    "dem_bai": 0.7121,
-    "hung_hang": 0.5884,
-    "ngau_nhien": 0.8682
+    "cao_thu": 0.6081,
+    "ban_cu": 0.5032,
+    "dem_bai": 0.8227,
+    "hung_hang": 0.7539,
+    "ngau_nhien": 0.9553
   },
-  "games_played": 7552000
+  "games_played": 20736000
 }

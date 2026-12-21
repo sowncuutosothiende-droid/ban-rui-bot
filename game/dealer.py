@@ -40,12 +40,15 @@ class Weights:
     dice_min_hp: float = 1.0      # chỉ gieo xúc xắc khi máu >= tỉ lệ này * máu tối đa
     pill_missing: float = 1       # thiếu bao nhiêu ❤ mới uống thuốc
     aggr_amulet: float = 0.6      # đối thủ ưa tấn công hơn mức này -> đeo bùa sớm
+    kill_p: float = 0.3           # đối thủ chỉ còn đủ máu cho 1 lá ĐỎ: ném khi xác suất ĐỎ > ngưỡng này (kết liễu)
+    danger_p: float = 0.3         # Nhà Cái còn 1 ❤: ném khi xác suất ĐỎ > ngưỡng này (lật về mình mà ĐỎ là chết)
 
     BOUNDS = {
         "attack_p": (0.3, 0.7), "self_p": (0.3, 0.7), "mirror_p": (0.5, 1.0),
         "radar_lo": (0.0, 0.5), "radar_hi": (0.5, 1.0), "candle_lo": (0.0, 0.6), "candle_hi": (0.4, 1.0),
         "lens_min_deck": (1, 4), "pact_min_hp": (2, 6), "pact_max_items": (0, 6), "amulet_hp": (1, 6),
         "mystery_greed": (0.0, 1.0), "dice_min_hp": (0.0, 1.0), "pill_missing": (1, 3), "aggr_amulet": (0.3, 1.0),
+        "kill_p": (0.0, 0.7), "danger_p": (0.0, 0.7),
     }
 
     def to_dict(self) -> dict[str, float]:
@@ -79,6 +82,18 @@ def trained_weights() -> Weights:
 
 # ------------------------------------------------------------------ trí nhớ về từng người chơi
 ALERT_NAMES = ["", "🧐 Cảnh giác", "😠 Ghi thù", "👁️ Thù dai"]
+
+
+OPPONENT_NAMES = {"cao_thu": "Cao thủ đếm bài", "ban_cu": "Chính nó (bản trước)", "dem_bai": "Người đếm bài",
+                  "hung_hang": "Kẻ hung hăng", "ngau_nhien": "Người bấm bừa"}
+
+
+def training_info(path: Path = WEIGHTS_PATH) -> dict:
+    """Thông tin huấn luyện lưu cùng trọng số (để khoe trong /br nhacai)."""
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
 
 
 def alert_level(recent: str) -> int:
@@ -150,7 +165,10 @@ class DealerBrain:
             return ("item", it)
 
         target = self._target(game, me)
-        if self.blunder and self.rng.random() < self.blunder:
+        # sơ suất (độ khó Dễ): chỉ đoán bừa khi chưa biết gì — đã soi / dò ra màu
+        # hoặc vừa dùng đồ trong lượt này thì không bao giờ vứt bỏ thông tin đó
+        if (self.blunder and not self._used and game.known_next(me.id) is None
+                and self.rng.random() < self.blunder):
             return ("flip", self.rng.choice([me.id, target.id]))
 
         if me.max_hp - me.hp >= round(w.pill_missing) and can(Item.PILL):
@@ -189,10 +207,17 @@ class DealerBrain:
         p = game.red_probability(me.id)
         target = self._target(game, me)
         if target.mirror:
+            # ĐỎ ném vào gương thì dội về mình — nhưng vẫn làm vỡ gương (có bùa thì bùa đỡ luôn),
+            # nên khi khả năng ĐỎ cao cứ ném để phá gương; khả năng thấp thì lật về mình để được đi tiếp
             if known is Card.RED or p > w.mirror_p:
-                return ("flip", target.id if not me.shield or known is Card.RED else me.id)
+                return ("flip", target.id)
             return ("flip", me.id)
-        if known is Card.RED or p > w.attack_p:
+        attack_p = w.attack_p
+        if target.hp + target.shield <= game.next_damage + game.red_bonus:
+            attack_p = w.kill_p        # một lá ĐỎ là kết liễu
+        if me.hp <= 1 and not me.shield:
+            attack_p = min(attack_p, w.danger_p)  # sắp chết: lật về mình rủi ro hơn
+        if known is Card.RED or p > attack_p:
             return ("flip", target.id)
         if known is Card.BLACK or p < w.self_p:
             return ("flip", me.id)
@@ -307,6 +332,17 @@ LINES: dict[str, list[str]] = {
         "Con chọn Ác mộng? Tốt. Ta đã chờ ai đó dám như vậy.",
         "Đèn sẽ không bật lại đâu.",
     ],
+    # Nhà Cái nói khi tự dùng từng món đồ
+    "use_lens": ["Để ta xem con sắp nhận được gì...", "Mắt ta thấy xuyên qua mặt lưng.", "*cúi xuống, liếc rất nhanh*"],
+    "use_radar": ["Rè... rè... Xấp bài đang thì thầm với ta.", "Con số không bao giờ nói dối."],
+    "use_candle": ["Lá này... không xứng có mặt ở đây.", "Đốt đi. Ta không thích nó."],
+    "use_pill": ["Một viên cho tỉnh táo.", "*nuốt khan* Tiếp tục."],
+    "use_amulet": ["Thử chạm vào ta xem.", "Bùa này đã sống sót qua nhiều kẻ hơn con."],
+    "use_mirror": ["Ném gì vào ta, con nhận lại đúng thứ đó.", "Nhìn vào gương đi. Thấy sợ chưa?"],
+    "use_mystery": ["Chút hỗn loạn cho vui.", "Luật lệ? Ta viết lại được."],
+    "use_pact": ["Máu đổi đồ. Giao kèo công bằng.", "Một giọt máu của ta đáng giá hơn con nghĩ."],
+    "use_dice": ["Để vận mệnh quyết định... lần này thôi.", "*tung xúc xắc, không thèm nhìn*"],
+    "use_hourglass": ["Ta có cả đời để chờ.", "Thời gian đứng về phía ta."],
     "surrender": [
         "Bỏ cuộc? Khôn ngoan. Hiếm thấy.",
         "Cửa ở phía sau. Đừng quay đầu lại.",

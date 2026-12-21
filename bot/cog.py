@@ -13,7 +13,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from game import progress, quests
-from game.dealer import DEALER_ID, DEALER_NAME, DIFFICULTY, line
+from game.dealer import ALERT_NAMES, DEALER_ID, DEALER_NAME, DIFFICULTY, OPPONENT_NAMES, alert_level, line, training_info
 from game.engine import ITEM_INFO, MYSTERY_TEXT, ROUND_EVENTS, Player
 from game.minigames import MAX_BET, MIN_BET, POT_FEE, pot_after_fee
 from PIL import Image
@@ -708,6 +708,36 @@ class TableCog(commands.Cog):
                         value=f"{C} {t.price} · mã `{t.id}`" + (" · ✅ đã có" if t.id in owned else ""), inline=False)
         e.set_footer(text="Mua: /br shop mua:<mã> • tbr mua <mã> • Kiếm xu: thắng ván, /br daily")
         await it.response.send_message(embed=e)
+
+    @br.command(name="nhacai", description="Hồ sơ Nhà Cái: đã huấn luyện bao nhiêu ván, và nó nhớ gì về bạn")
+    async def nhacai(self, it: discord.Interaction) -> None:
+        info = training_info()
+        E = self.emojis
+        e = discord.Embed(title="🎩 Hồ sơ Nhà Cái", color=COLOR_DARK,
+                          description=f"{E('br_dealer')} *“{line('greet')}”*")
+        games = info.get("games_played", 0)
+        rates = info.get("win_rates", {})
+        if rates:
+            rows = [f"{OPPONENT_NAMES.get(k, k)}: **{v:.0%}**" for k, v in rates.items()]
+            e.add_field(name=f"🧠 Đã tự đấu {games:,} ván".replace(",", "."), inline=False,
+                        value="Tỉ lệ thắng (độ khó Thường) khi gặp:\n" + "\n".join(rows))
+        prof = self.stats.dealer_profile(it.user.id)
+        recent = prof.recent[-10:]
+        if recent:
+            marks = "".join("🟩" if c == "W" else "🟥" for c in recent)
+            lvl = alert_level(recent)
+            mood = ALERT_NAMES[lvl] or "😐 Bình thường"
+            e.add_field(name=f"👁 Nó nhớ về {it.user.display_name}", inline=False, value=(
+                f"10 ván gần nhất (🟩 bạn thắng): {marks}\n"
+                f"Thái độ với bạn: **{mood}**\n"
+                f"Khi chưa chắc màu, bạn ném về nó **{prof.aggression:.0%}** số lần"
+                + (" — nó sẽ đeo bùa sớm hơn." if prof.aggression >= 0.6 else ".")))
+        else:
+            e.add_field(name="👁 Nó nhớ về bạn", value="Chưa đấu với Nhà Cái lần nào. `tbr tao solo` để ngồi vào bàn.", inline=False)
+        e.add_field(name="Độ khó", inline=False,
+                    value="\n".join(f"{v[0]} — {v[1]}" for v in DIFFICULTY.values()))
+        e.set_thumbnail(url="attachment://dealer.png")
+        await it.response.send_message(embed=e, file=self.emoji_file("br_dealer", "dealer.png"))
 
     @br.command(name="nhac", description="Nghe nhạc nền của BÀN RỦI (bot tự soạn)")
     @app_commands.describe(bai="Bản nhạc")
