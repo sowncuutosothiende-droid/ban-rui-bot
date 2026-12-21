@@ -15,6 +15,7 @@ from discord.ext import commands
 from game import progress
 from game.dealer import DEALER_ID, DEALER_NAME, DIFFICULTY, line
 from game.engine import ITEM_INFO, MYSTERY_TEXT, ROUND_EVENTS, Player
+from game.minigames import MAX_BET, MIN_BET, POT_FEE, pot_after_fee
 from render import music
 from game.tournament import Tournament
 from storage.stats import StatsDB
@@ -45,6 +46,7 @@ class Lobby:
     sound: bool
     players: list[discord.abc.User] = field(default_factory=list)
     difficulty: str = "thuong"
+    bet: int = 0              # mỗi người góp bao nhiêu xu vào hũ (0 = không cược)
     message: discord.Message | None = None
     expire_task: asyncio.Task | None = None
 
@@ -56,7 +58,7 @@ class Lobby:
 
 class TournamentRun:
     def __init__(self, cog: "TableCog", channel: discord.abc.Messageable, members: dict[int, discord.abc.User],
-                 hp: int, voice: VoiceFx | None) -> None:
+                 hp: int, voice: VoiceFx | None, stakes: dict[int, int] | None = None) -> None:
         self.cog = cog
         self.channel = channel
         self.members = members
@@ -65,6 +67,7 @@ class TournamentRun:
         self.tour = Tournament([(uid, m.display_name) for uid, m in members.items()])
         self.match = None
         self.session: GameSession | None = None
+        self.stakes = dict(stakes or {})
 
     def bracket_embed(self, title: str) -> discord.Embed:
         e = discord.Embed(title=f"🏆 {title}", description=self.tour.bracket_text()[:4000], color=COLOR_DARK)
@@ -115,7 +118,30 @@ class TournamentRun:
             e.add_field(name="Nhà vô địch", value=f"{self.cog.emojis('br_crown')} <@{champ[0]}> — người duy nhất Nhà Cái phải cúi chào.\n{prize}")
         else:
             e.add_field(name="Nhà vô địch", value="Không ai. Bàn thắng tất cả.")
+        pot_line = settle_pot(self.cog, self.stakes, champ[0] if champ else None,
+                              self.members.get(champ[0]).display_name if champ and self.members.get(champ[0]) else "")
+        self.stakes = {}
+        if pot_line:
+            e.add_field(name="💰 Hũ cược", value=pot_line, inline=False)
         await self.channel.send(embed=e, file=self.cog.emoji_file("br_crown", "crown.png"))
+
+
+def settle_pot(cog: "TableCog", stakes: dict[int, int], winner_id: int | None, winner_name: str) -> str | None:
+    """Trả hũ cược cho người thắng (trừ phí bàn). Không có người thắng là người -> trả lại xu cho mọi người."""
+    pot = sum(stakes.values())
+    if not pot:
+        return None
+    C = cog.emojis("br_coin")
+    if winner_id is None or winner_id not in stakes:
+        for uid, amt in stakes.items():
+            cog.stats.add_coins(uid, "", amt)
+        return f"{C} Không có người thắng — trả lại xu cược cho mọi người."
+    net, fee = pot_after_fee(pot)
+    cog.stats.win_pot(winner_id, winner_name, net)
+    line = f"{C} <@{winner_id}> ăn trọn hũ **{net}** xu (hũ {pot}, phí bàn {fee})."
+    for t in cog.unlock_titles(winner_id, winner_name):
+        line += f"\n🎖️ Danh hiệu mới: {cog.title_label(t.id)}"
+    return line
 
 
 class LobbyView(discord.ui.View):
@@ -213,6 +239,9 @@ class TableCog(commands.Cog):
                          f"**Chế độ:** {name}\n**Sinh lực:** {self.emojis('br_hp') * lobby.hp}\n"
                          + (f"**Độ khó Nhà Cái:** {DIFFICULTY[lobby.difficulty][0]} — {DIFFICULTY[lobby.difficulty][1]}\n"
                             if lobby.mode == "solo" else "")
+                         + (f"**💰 Cược:** {self.emojis('br_coin')} **{lobby.bet}** xu mỗi người · hũ hiện tại "
+                            f"**{lobby.bet * len(lobby.players)}** xu (người thắng ăn hết, trừ {int(POT_FEE * 100)}% phí bàn)\n"
+                            if lobby.bet else "")
                          + f"**Âm thanh voice:** {'bật 🔊' if lobby.sound else 'tắt'}\n\n"
                          f"**Ghế ({len(lobby.players)}/{hi}):**\n{seats or '—'}"),
             color=COLOR,
@@ -235,6 +264,8 @@ class TableCog(commands.Cog):
             return "Bạn đã ngồi sẵn rồi."
         if len(lobby.players) >= lobby.limits[1]:
             return "Bàn đã kín ghế."
+        if lobby.bet and self.stats.coins(user.id) < lobby.bet:
+            return f"Bàn này cược {lobby.bet} xu mỗi người, bạn chỉ có {self.stats.coins(user.id)}. `/br daily` để nhận xu."
         lobby.players.append(user)
         await self.refresh_lobby(lobby)
         return "🪑 Bạn đã ngồi vào bàn. Đừng nhìn vào mắt Nhà Cái."
@@ -272,6 +303,21 @@ class TableCog(commands.Cog):
         lo, _ = lobby.limits
         if len(lobby.players) < lo:
             return f"Cần ít nhất {lo} người để bắt đầu."
+        stakes: dict[int, int] = {}
+        if lobby.bet:  # giữ xu cược của mọi người trước khi chia bài
+            broke = []
+            for u in lobby.players:
+                if self.stats.spend(u.id, lobby.bet):
+                    stakes[u.id] = lobby.bet
+                else:
+                    broke.append(u)
+            if broke:
+                for uid, amt in stakes.items():
+                    self.stats.add_coins(uid, "", amt)
+                lobby.players = [u for u in lobby.players if u not in broke]
+                await self.refresh_lobby(lobby)
+                return (f"{', '.join(u.display_name for u in broke)} không còn đủ {lobby.bet} xu nên bị mời khỏi bàn. "
+                        "Bấm Bắt đầu lại nhé.")
         self.lobbies.pop(lobby.channel_id, None)
         if lobby.expire_task:
             lobby.expire_task.cancel()
@@ -284,7 +330,7 @@ class TableCog(commands.Cog):
         voice = await VoiceFx.connect(lobby.host) if lobby.sound else None
         members = {u.id: u for u in lobby.players}
         if lobby.mode == "tournament":
-            run = TournamentRun(self, channel, members, lobby.hp, voice)  # type: ignore[arg-type]
+            run = TournamentRun(self, channel, members, lobby.hp, voice, stakes)  # type: ignore[arg-type]
             self.tournaments[lobby.channel_id] = run
             asyncio.create_task(self._safe(run.advance(), lobby.channel_id))
             return None
@@ -293,7 +339,7 @@ class TableCog(commands.Cog):
             players.append(Player(DEALER_ID, DEALER_NAME, lobby.hp, is_ai=True))
         random.shuffle(players)
         s = GameSession(self, channel, players, members, mode=lobby.mode, voice=voice,  # type: ignore[arg-type]
-                        difficulty=lobby.difficulty)
+                        difficulty=lobby.difficulty, stakes=stakes)
         self.sessions[lobby.channel_id] = s
         asyncio.create_task(self._safe(s.start(), lobby.channel_id))
         return None
@@ -303,8 +349,13 @@ class TableCog(commands.Cog):
             await coro
         except Exception:
             log.exception("Ván đấu ở kênh %s gặp lỗi", channel_id)
-            self.sessions.pop(channel_id, None)
-            self.tournaments.pop(channel_id, None)
+            s = self.sessions.pop(channel_id, None)
+            t = self.tournaments.pop(channel_id, None)
+            for holder in (s, t):  # ván hỏng -> trả lại xu cược
+                if holder is not None and getattr(holder, "stakes", None):
+                    for uid, amt in holder.stakes.items():
+                        self.stats.add_coins(uid, "", amt)
+                    holder.stakes = {}
 
     def find_session(self, it: discord.Interaction) -> GameSession | None:
         return self.sessions.get(it.channel_id or 0)
@@ -313,11 +364,13 @@ class TableCog(commands.Cog):
     @br.command(name="create", description="Tạo phòng chơi mới trong kênh này")
     @app_commands.describe(che_do="Chế độ chơi", mau="Số sinh lực mỗi người (2–6)",
                            am_thanh="Bot vào kênh voice của bạn để phát nhạc nền + hiệu ứng",
-                           do_kho="Độ khó Nhà Cái (chỉ chế độ solo) — khó hơn thưởng nhiều xu hơn")
+                           do_kho="Độ khó Nhà Cái (chỉ chế độ solo) — khó hơn thưởng nhiều xu hơn",
+                           cuoc="Mỗi người góp bao nhiêu xu vào hũ — người thắng ăn hết (không dùng cho solo)")
     @app_commands.choices(che_do=[app_commands.Choice(name=v[3], value=k) for k, v in MODES.items()],
                           do_kho=[app_commands.Choice(name=f"{v[0]} (xu x{v[2]:g})", value=k) for k, v in DIFFICULTY.items()])
     async def create(self, it: discord.Interaction, che_do: app_commands.Choice[str], mau: app_commands.Range[int, 2, 6] | None = None,
-                     am_thanh: bool = False, do_kho: app_commands.Choice[str] | None = None) -> None:
+                     am_thanh: bool = False, do_kho: app_commands.Choice[str] | None = None,
+                     cuoc: app_commands.Range[int, 0, MAX_BET] = 0) -> None:
         if it.channel_id is None:
             return
         err = self.busy_here(it.channel_id)
@@ -325,8 +378,18 @@ class TableCog(commands.Cog):
             await it.response.send_message(err, ephemeral=True)
             return
         mode = che_do.value
+        if cuoc and mode == "solo":
+            await it.response.send_message("Cược xu là giữa người chơi với nhau — chế độ solo không cược được. "
+                                           "Muốn chơi với Nhà Cái thì thử `/mg` (mini game).", ephemeral=True)
+            return
+        if cuoc and cuoc < MIN_BET:
+            await it.response.send_message(f"Cược tối thiểu {MIN_BET} xu.", ephemeral=True)
+            return
+        if cuoc and self.stats.coins(it.user.id) < cuoc:
+            await it.response.send_message(f"Bạn chỉ có {self.stats.coins(it.user.id)} xu, không đủ cược {cuoc}.", ephemeral=True)
+            return
         lobby = Lobby(it.channel_id, it.user, mode, mau or MODES[mode][2], am_thanh, [it.user],
-                      difficulty=do_kho.value if do_kho else "thuong")
+                      difficulty=do_kho.value if do_kho else "thuong", bet=cuoc or 0)
         self.lobbies[it.channel_id] = lobby
         if mode == "solo":
             await it.response.send_message(f"{self.emojis('br_dealer')} *Nhà Cái kéo ghế đối diện cho bạn...* "
@@ -508,6 +571,15 @@ class TableCog(commands.Cog):
     def title_label(self, title_id: str) -> str:
         t = progress.TITLES.get(title_id)
         return f"{self.emojis(progress.TIERS[t.tier][1])} **{t.name}**" if t else ""
+
+    def unlock_titles(self, uid: int, name: str) -> list[progress.Title]:
+        st = self.stats.get(uid)
+        if not st:
+            return []
+        got = progress.new_unlocks(st, self.stats.owned_titles(uid))
+        for t in got:
+            self.stats.grant_title(uid, name, t.id)
+        return got
 
     def item_fields(self) -> list[tuple[str, str]]:
         E = self.emojis

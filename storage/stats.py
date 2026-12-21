@@ -12,7 +12,8 @@ from pathlib import Path
 BASE_FIELDS = ("games", "wins", "losses", "dealer_wins", "reds_dealt", "reds_taken",
                "items_used", "surrenders", "tournaments_won")
 # cột thêm ở bản cập nhật — tự ALTER TABLE khi mở DB cũ
-EXTRA_FIELDS = ("coins", "streak", "best_streak", "flawless", "clutch", "nightmare_wins", "daily_streak")
+EXTRA_FIELDS = ("coins", "streak", "best_streak", "flawless", "clutch", "nightmare_wins", "daily_streak",
+                "mg_played", "mg_profit", "best_pot", "pots_won")
 FIELDS = BASE_FIELDS + EXTRA_FIELDS
 TEXT_FIELDS = ("title", "daily_day")
 
@@ -82,6 +83,24 @@ class StatsDB:
     def add_coins(self, user_id: int, name: str, amount: int) -> int:
         self._bump(user_id, name, coins=amount)
         return self.coins(user_id)
+
+    def record_minigame(self, user_id: int, name: str, bet: int, paid: int, *, pot: bool = False) -> None:
+        """Ghi 1 lần chơi mini game (xu cược đã trừ trước bằng spend, `paid` là xu trả về).
+        pot=True: thắng hũ cược của người chơi khác (tính vào kỷ lục hũ)."""
+        self._bump(user_id, name, coins=paid, mg_played=1, mg_profit=paid - bet)
+        if pot and paid:
+            with self._lock:
+                self.conn.execute("UPDATE stats SET pots_won = pots_won + 1, best_pot = MAX(best_pot, ?) WHERE user_id = ?",
+                                  (paid, user_id))
+                self.conn.commit()
+
+    def win_pot(self, user_id: int, name: str, amount: int) -> None:
+        with self._lock:
+            self._ensure(user_id, name)
+            self.conn.execute("UPDATE stats SET coins = coins + ?, pots_won = pots_won + 1, "
+                              "best_pot = MAX(best_pot, ?) WHERE user_id = ?", (amount, amount, user_id))
+            self.conn.commit()
+            self.version += 1
 
     def coins(self, user_id: int) -> int:
         row = self.conn.execute("SELECT coins FROM stats WHERE user_id = ?", (user_id,)).fetchone()

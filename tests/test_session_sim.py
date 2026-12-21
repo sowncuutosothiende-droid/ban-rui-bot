@@ -264,3 +264,24 @@ def test_solo_difficulty_gives_rewards_and_titles(tmp_path, level):
         rewards = [e for e in ch.log if e.get("embed") and "Phần thưởng" in (e["embed"].title or "")]
         assert rewards and rewards[0]["file"].filename == "reward.gif"
     asyncio.run(run())
+
+
+def test_wager_pot_goes_to_winner_after_full_game(tmp_path):
+    async def run():
+        cog = make_cog(tmp_path)
+        for uid in (1, 2, 3):
+            cog.stats.add_coins(uid, f"P{uid}", 500)
+            assert cog.stats.spend(uid, 100)
+        ch = FakeChannel()
+        players = [Player(i, f"P{i}", 2) for i in (1, 2, 3)]
+        s = sess.GameSession(cog, ch, players, {}, mode="multi", stakes={1: 100, 2: 100, 3: 100})
+        cog.sessions[ch.id] = s
+        await drive(s, random.Random(4))
+        w = s.game.winner
+        assert w is not None and not s.stakes
+        pot_net = 300 - 15
+        for p in players:
+            base = 400 + (pot_net if p is w else 0)
+            assert cog.stats.coins(p.id) >= base  # + xu thưởng ván
+        assert any("Hũ cược" in (e["embed"].description or "") for e in ch.log if e.get("embed"))
+    asyncio.run(run())

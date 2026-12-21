@@ -13,14 +13,18 @@ from __future__ import annotations
 
 import io
 import logging
+import re
 from typing import TYPE_CHECKING, Any
 
 import discord
 from discord import app_commands
 from discord.ext import commands
 
+from game.minigames import MAX_BET
+
 if TYPE_CHECKING:
     from .cog import TableCog
+    from .minigames import MiniCog
 
 log = logging.getLogger("banrui.prefix")
 
@@ -42,6 +46,10 @@ DIFF_ALIASES = {
 }
 TRACK_ALIASES = {"theme": "theme", "chude": "theme", "nen": "theme", "tension": "tension", "cang": "tension",
                  "victory": "victory", "thang": "victory", "defeat": "defeat", "thua": "defeat"}
+COLOR_ALIASES = {"do": "red", "đỏ": "red", "red": "red", "d": "red",
+                 "den": "black", "đen": "black", "black": "black", "b": "black"}
+TX_ALIASES = {"tai": "tai", "tài": "tai", "t": "tai", "xiu": "xiu", "xỉu": "xiu", "x": "xiu",
+              "bao": "bao", "bão": "bao", "triple": "bao"}
 ON_WORDS = {"on", "bat", "co", "yes", "true", "1", "amthanh", "sound"}
 OFF_WORDS = {"off", "tat", "khong", "no", "false", "0"}
 
@@ -158,10 +166,19 @@ def _choice(command: app_commands.Command, param: str, value: str) -> app_comman
 
 
 class PrefixCog(commands.Cog, name="BànRủiPrefix"):
-    def __init__(self, bot: commands.Bot, table: "TableCog", prefix: str) -> None:
+    def __init__(self, bot: commands.Bot, table: "TableCog", prefix: str, mini: "MiniCog | None" = None) -> None:
         self.bot = bot
         self.table = table
         self.prefix = prefix
+        self.mini = mini
+
+    async def _run_mini(self, ctx: commands.Context, name: str, *args: Any) -> None:
+        if self.mini is None:
+            await ctx.reply("Mini game chưa được bật.", mention_author=False)
+            return
+        cmd = self.mini.mg.get_command(name)
+        assert isinstance(cmd, app_commands.Command)
+        await cmd.callback(self.mini, PrefixInteraction(ctx), *args)  # type: ignore[arg-type]
 
     async def _run(self, ctx: commands.Context, name: str, *args: Any) -> None:
         cmd = self.table.br.get_command(name)
@@ -212,6 +229,11 @@ class PrefixCog(commands.Cog, name="BànRủiPrefix"):
             f"`{p}br danhhieu [mã]` — xem/đeo danh hiệu\n"
             f"`{p}br shop` · `{p}br mua <mã>` — cửa hàng danh hiệu\n"
             f"`{p}br nhac [chude|cang|thang|thua]` — nghe nhạc nền"))
+        e.add_field(name="🎰 Mini game (cược xu)", inline=False, value=(
+            f"`{p}br lat do 100` Đỏ/Đen · `{p}br tx tai 100` Tài Xỉu · `{p}br ct 100` Cao Thấp\n"
+            f"`{p}br dm 100 3` Bãi Bài Đỏ · `{p}br quay 100` Vòng quay · `{p}br ruong 100` Rương\n"
+            f"`{p}br td @người 100` Thách đấu · `{p}br mg` xem tất cả\n"
+            f"Cược trong ván: `{p}br tao pvp 4 200xu` — người thắng ăn cả hũ"))
         e.add_field(name="📊 Khác", inline=False, value=(
             f"`{p}br tk [@người]` — thống kê · `{p}br top [xu]` — bảng xếp hạng\n"
             f"`{p}br backup <luu|ds|khoiphuc>` — sao lưu dữ liệu (admin)\n"
@@ -244,10 +266,16 @@ class PrefixCog(commands.Cog, name="BànRủiPrefix"):
         hp: int | None = None
         sound = False
         diff: str | None = None
+        bet = 0
         for o in opts:
             ol = o.lower()
-            if ol in DIFF_ALIASES:
+            m = re.fullmatch(r"(?:cuoc=?|cược=?|xu=?)?(\d+)(k?)(?:xu)?", ol)
+            if m and (ol.startswith(("cuoc", "cược", "xu")) or ol.endswith(("xu", "k"))):
+                bet = int(m.group(1)) * (1000 if m.group(2) else 1)
+            elif ol in DIFF_ALIASES:
                 diff = DIFF_ALIASES[ol]
+            elif ol.isdigit() and int(ol) >= 10:  # số lớn = xu cược (tbr tao pvp 4 200)
+                bet = int(ol)
             elif ol.isdigit():
                 hp = int(ol)
                 if not 2 <= hp <= 6:
@@ -258,11 +286,14 @@ class PrefixCog(commands.Cog, name="BànRủiPrefix"):
             elif ol in OFF_WORDS:
                 sound = False
             else:
-                await ctx.reply(f"Không hiểu tuỳ chọn `{o}`. Dùng số máu (2–6), `on`/`off` cho âm thanh, `de`/`thuong`/`acmong` cho độ khó.", mention_author=False)
+                await ctx.reply(f"Không hiểu tuỳ chọn `{o}`. Dùng số máu (2–6), `on`/`off` cho âm thanh, `de`/`thuong`/`acmong` cho độ khó, `100xu` để cược.", mention_author=False)
                 return
         cmd = self.table.br.get_command("create")
+        if bet > MAX_BET:
+            await ctx.reply(f"Cược tối đa {MAX_BET} xu.", mention_author=False)
+            return
         await self._run(ctx, "create", _choice(cmd, "che_do", mode), hp, sound,  # type: ignore[arg-type]
-                        _choice(cmd, "do_kho", diff) if diff else None)  # type: ignore[arg-type]
+                        _choice(cmd, "do_kho", diff) if diff else None, bet)  # type: ignore[arg-type]
 
     @br.command(name="join", aliases=["vao", "vào"])
     async def join(self, ctx: commands.Context) -> None:
@@ -330,6 +361,67 @@ class PrefixCog(commands.Cog, name="BànRủiPrefix"):
         cmd = self.table.br.get_command("stats")
         by = "coins" if kieu.lower() in ("xu", "coins", "giau", "tien") or ctx.invoked_with == "giau" else "wins"
         await self._run(ctx, "stats", None, _choice(cmd, "bang", by))  # type: ignore[arg-type]
+
+    # ------------------------------------------------------------ mini game
+    def _mini_choice(self, name: str, param: str, value: str) -> app_commands.Choice[str]:
+        assert self.mini is not None
+        return _choice(self.mini.mg.get_command(name), param, value)  # type: ignore[arg-type]
+
+    @br.command(name="minigame", aliases=["mg", "minigames", "game"])
+    async def mg_list(self, ctx: commands.Context) -> None:
+        if self.mini:
+            await ctx.reply(embed=self.mini.list_embed("/mg ", f"{self.prefix}br "), mention_author=False)
+
+    @br.command(name="doden", aliases=["lat", "redblack"])
+    async def doden(self, ctx: commands.Context, mau: str = "", xu: str = "") -> None:
+        color = COLOR_ALIASES.get(mau.lower())
+        if not color or not xu:
+            await ctx.reply(f"Dùng: `{self.prefix}br lat <do|den> <xu>` — ví dụ `{self.prefix}br lat do 100`", mention_author=False)
+            return
+        await self._run_mini(ctx, "doden", self._mini_choice("doden", "mau", color), xu)
+
+    @br.command(name="taixiu", aliases=["tx"])
+    async def taixiu(self, ctx: commands.Context, cua: str = "", xu: str = "") -> None:
+        side = TX_ALIASES.get(cua.lower())
+        if not side or not xu:
+            await ctx.reply(f"Dùng: `{self.prefix}br tx <tai|xiu|bao> <xu>` — ví dụ `{self.prefix}br tx tai 100`", mention_author=False)
+            return
+        await self._run_mini(ctx, "taixiu", self._mini_choice("taixiu", "cua", side), xu)
+
+    @br.command(name="quay", aliases=["spin", "vongquay"])
+    async def quay(self, ctx: commands.Context, xu: str = "") -> None:
+        if not xu:
+            await ctx.reply(f"Dùng: `{self.prefix}br quay <xu>`", mention_author=False)
+            return
+        await self._run_mini(ctx, "quay", xu)
+
+    @br.command(name="ruong", aliases=["chest", "rương"])
+    async def ruong(self, ctx: commands.Context, xu: str = "") -> None:
+        if not xu:
+            await ctx.reply(f"Dùng: `{self.prefix}br ruong <xu>`", mention_author=False)
+            return
+        await self._run_mini(ctx, "ruong", xu)
+
+    @br.command(name="caothap", aliases=["ct", "hilo"])
+    async def caothap(self, ctx: commands.Context, xu: str = "") -> None:
+        if not xu:
+            await ctx.reply(f"Dùng: `{self.prefix}br ct <xu>`", mention_author=False)
+            return
+        await self._run_mini(ctx, "caothap", xu)
+
+    @br.command(name="domin", aliases=["dm", "mines", "baibai"])
+    async def domin(self, ctx: commands.Context, xu: str = "", la_do: int = 3) -> None:
+        if not xu or not 1 <= la_do <= 10:
+            await ctx.reply(f"Dùng: `{self.prefix}br dm <xu> [số lá đỏ 1-10]` — ví dụ `{self.prefix}br dm 100 3`", mention_author=False)
+            return
+        await self._run_mini(ctx, "domin", xu, la_do)
+
+    @br.command(name="thachdau", aliases=["td", "duel"])
+    async def thachdau(self, ctx: commands.Context, doi_thu: discord.User | None = None, xu: str = "") -> None:
+        if doi_thu is None or not xu:
+            await ctx.reply(f"Dùng: `{self.prefix}br td @người <xu>`", mention_author=False)
+            return
+        await self._run_mini(ctx, "thachdau", doi_thu, xu)
 
     @br.command(name="help", aliases=["luat", "luật", "rules"])
     async def help(self, ctx: commands.Context) -> None:
