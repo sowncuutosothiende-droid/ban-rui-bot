@@ -54,6 +54,9 @@ class StatsDB:
                           "note TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'open')")
         self.conn.execute("CREATE TABLE IF NOT EXISTS giveaway_entries (gw_id INTEGER NOT NULL, user_id INTEGER NOT NULL, "
                           "name TEXT NOT NULL DEFAULT '', PRIMARY KEY (gw_id, user_id))")
+        self.conn.execute("CREATE TABLE IF NOT EXISTS transfers (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                          "from_id INTEGER NOT NULL, to_id INTEGER NOT NULL, amount INTEGER NOT NULL, "
+                          "note TEXT NOT NULL DEFAULT '', at REAL NOT NULL, day TEXT NOT NULL)")
         self.conn.commit()
 
     def _ensure(self, user_id: int, name: str) -> None:
@@ -230,6 +233,38 @@ class StatsDB:
             self.conn.commit()
             self.version += 1
             return cur.rowcount == 1
+
+    # ------------------------------------------------------------ chuyển xu
+    def sent_today(self, user_id: int, day: str) -> int:
+        return self.conn.execute("SELECT COALESCE(SUM(amount), 0) FROM transfers WHERE from_id = ? AND day = ?",
+                                 (user_id, day)).fetchone()[0]
+
+    def transfer(self, from_id: int, from_name: str, to_id: int, to_name: str, amount: int, *,
+                 note: str, day: str, at: float, daily_cap: int) -> str | None:
+        """Chuyển xu nguyên tử. Trả None nếu thành công, ngược lại là lý do thất bại."""
+        with self._lock:
+            sent = self.conn.execute("SELECT COALESCE(SUM(amount), 0) FROM transfers WHERE from_id = ? AND day = ?",
+                                     (from_id, day)).fetchone()[0]
+            if sent + amount > daily_cap:
+                return f"Mỗi ngày chỉ chuyển tối đa {daily_cap} xu — hôm nay bạn đã chuyển {sent}, còn {max(0, daily_cap - sent)}."
+            cur = self.conn.execute("UPDATE stats SET coins = coins - ? WHERE user_id = ? AND coins >= ?",
+                                    (amount, from_id, amount))
+            if cur.rowcount != 1:
+                self.conn.rollback()
+                return "Không đủ xu."
+            self._ensure(to_id, to_name)
+            self.conn.execute("UPDATE stats SET coins = coins + ?, name = ? WHERE user_id = ?", (amount, to_name, to_id))
+            self.conn.execute("INSERT INTO transfers (from_id, to_id, amount, note, at, day) VALUES (?, ?, ?, ?, ?, ?)",
+                              (from_id, to_id, amount, note, at, day))
+            self.conn.commit()
+            self.version += 1
+            return None
+
+    def transfers_of(self, user_id: int, limit: int = 10) -> list[dict]:
+        cur = self.conn.execute("SELECT * FROM transfers WHERE from_id = ? OR to_id = ? ORDER BY id DESC LIMIT ?",
+                                (user_id, user_id, limit))
+        cols = [c[0] for c in cur.description]
+        return [dict(zip(cols, r)) for r in cur.fetchall()]
 
     # ------------------------------------------------------------ giveaway xu
     def gw_create(self, *, guild_id: int, channel_id: int, host_id: int, host_name: str, amount: int,
