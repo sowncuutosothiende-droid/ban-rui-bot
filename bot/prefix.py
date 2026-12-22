@@ -515,10 +515,35 @@ class PrefixCog(commands.Cog, name="BànRủiPrefix"):
         assert self.mini is not None
         return _choice(self.mini.mg.get_command(name), param, value)  # type: ignore[arg-type]
 
+    MG_GAMES = ("doden", "taixiu", "quay", "ruong", "caothap", "domin", "thachdau")
+
     @br.command(name="minigame", aliases=["mg", "minigames", "game"])
-    async def mg_list(self, ctx: commands.Context) -> None:
-        if self.mini:
+    async def mg_list(self, ctx: commands.Context, *args: str) -> None:
+        """`tbr mg` hiện danh sách; `tbr mg quay 100` chạy thẳng game (giống `/mg quay`)."""
+        if not self.mini:
+            return
+        cmd = self.br.get_command(args[0].lower()) if args else None
+        if cmd is None or cmd.name not in self.MG_GAMES:
             await ctx.reply(embed=self.mini.list_embed("/mg ", f"{self.prefix}br "), mention_author=False)
+            return
+        rest = list(args[1:])
+        call: list[Any] = []
+        for name, param in cmd.clean_params.items():
+            if param.kind is param.VAR_POSITIONAL:
+                call.extend(rest)
+                rest = []
+                break
+            if not rest:
+                break
+            tok = rest.pop(0)
+            if name == "nguoi" or "User" in str(param.annotation) or "Member" in str(param.annotation):
+                try:
+                    tok = await commands.UserConverter().convert(ctx, tok)
+                except commands.BadArgument:
+                    await ctx.reply(f"Không tìm thấy người `{tok}`.", mention_author=False)
+                    return
+            call.append(tok)
+        await cmd.callback(self, ctx, *call)  # type: ignore[misc]
 
     @br.command(name="doden", aliases=["lat", "redblack"])
     async def doden(self, ctx: commands.Context, mau: str = "", xu: str = "") -> None:

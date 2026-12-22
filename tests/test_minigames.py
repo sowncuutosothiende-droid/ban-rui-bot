@@ -250,3 +250,26 @@ def test_solo_cannot_bet_and_pot_refunds_without_winner(env):
     table.stats.spend(2, 100)
     settle_pot(table, {1: 100, 2: 100}, None, "")
     assert table.stats.coins(1) == 1000 and table.stats.coins(2) == 1000
+
+
+@pytest.mark.parametrize("args", [("quay", "100"), ("QUAY", "100"), ("spin", "100"), ("tx", "tai", "100"),
+                                  ("lat", "do", "100")])
+def test_mg_forwards_to_game(env, args):
+    """`tbr mg quay 100` phải chơi luôn, không chỉ hiện danh sách."""
+    ch, table, mini, pc = env
+    run(pc.mg_list.callback(pc, Ctx(ch, User(1, "An")), *args))
+    assert table.stats.get(1)["mg_played"] == 1
+    assert ch.sent[-1].kw["embed"].image.url.startswith("attachment://")
+
+
+@pytest.mark.parametrize("args", [(), ("khongco", "100"), ("daily",)])
+def test_mg_without_game_shows_list(env, args):
+    ch, table, mini, pc = env
+    run(pc.mg_list.callback(pc, Ctx(ch, User(1, "An")), *args))
+    assert "Mini game" in ch.sent[-1].kw["embed"].title and table.stats.coins(1) == 1000
+
+
+def test_mg_quay_missing_bet_shows_usage(env):
+    ch, table, mini, pc = env
+    run(pc.mg_list.callback(pc, Ctx(ch, User(1, "An")), "quay"))
+    assert "Dùng:" in ch.sent[-1].kw["content"]
