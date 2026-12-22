@@ -13,6 +13,9 @@ EMOJI_DIR = art.ROOT / "assets" / "emojis"
 
 FALLBACK = {
     "br_gun": "🔫", "br_bullet": "🔴", "br_chamber": "⚪",
+    "br_ly": "🍷", "br_ly_doc": "☠️", "br_ly_lanh": "💧", "br_bom": "💣", "br_day_no": "💥", "br_day_cam": "➖",
+    "br_hop": "📦", "br_hop_quy": "👹", "br_hop_rong": "📭",
+    "br_bong": "🎈", "br_bong_no": "💥", "br_bong_xi": "🫧", "br_banh": "🥠", "br_banh_nguyen": "📜", "br_banh_may": "🍀",
     "br_red": "🟥", "br_black": "⬛", "br_back": "🎴", "br_hp": "❤️", "br_hp_empty": "🖤",
     "br_lens": "🔍", "br_pill": "💊", "br_radar": "📻", "br_mystery": "🃏", "br_hourglass": "⏳",
     "br_dealer": "🎩", "br_skull": "💀", "br_crown": "👑", "br_chain": "⛓️", "br_x2": "✖️",

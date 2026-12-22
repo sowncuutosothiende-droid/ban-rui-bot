@@ -273,3 +273,154 @@ def test_mg_quay_missing_bet_shows_usage(env):
     ch, table, mini, pc = env
     run(pc.mg_list.callback(pc, Ctx(ch, User(1, "An")), "quay"))
     assert "Dùng:" in ch.sent[-1].kw["content"]
+
+
+# ---------------------------------------------------------------- mini game mới
+def test_baucua_rules():
+    assert mg.baucua_mult("cua", ["cua", "ga", "nai"]) == 2
+    assert mg.baucua_mult("cua", ["cua", "cua", "cua"]) == 10
+    assert mg.baucua_mult("tom", ["cua", "ga", "nai"]) == 0
+    assert all(f in mg.BAUCUA for f in mg.baucua_roll(random.Random(1)))
+
+
+def test_slot_rules_and_return():
+    assert mg.slot_mult(["dealer"] * 3) == 100
+    assert mg.slot_mult(["skull"] * 3) == 0
+    assert mg.slot_mult(["coin", "coin", "dice"]) == mg.SLOT_PAIR
+    assert mg.slot_mult(["skull", "skull", "dice"]) == 0
+    rng, n, tot = random.Random(4), 60000, 0.0
+    for _ in range(n):
+        tot += mg.slot_mult(mg.slot_spin(rng))
+    assert abs(tot / n - mg.slot_ev()) < 0.06
+
+
+def test_race_winner_finishes_first():
+    for s in range(30):
+        w, paths = mg.race(random.Random(s))
+        finals = [p[-1] for p in paths]
+        assert finals[w] == max(finals) == pytest.approx(1.0) and all(0 <= x <= 1 + 1e-9 for p in paths for x in p)
+
+
+def test_xidach_hands_and_return():
+    assert mg.hand_total([1, 13]) == 21 and mg.hand_kind([1, 13]) == "xidach"
+    assert mg.hand_kind([1, 1]) == "xiban" and mg.hand_total([1, 1]) == 12
+    assert mg.hand_total([1, 9, 5]) == 15 and mg.hand_kind([10, 10, 5]) == "quac"
+    assert mg.hand_kind([2, 3, 2, 4, 3]) == "ngulinh"
+    g = mg.XiDach(100, random.Random(0))
+    g.player, g.dealer, g.over = [10, 9], [10, 7], False
+    g.stand()
+    assert g.over and g.mult == 2 and g.paid == 200
+    g = mg.XiDach(100, random.Random(0))
+    g.player, g.dealer, g.over = [10, 6], [10, 10], False
+    g.shoe.append(10)
+    g.hit()
+    assert g.over and g.mult == 0 and "Quắc" in g.result
+    rng, tot, n = random.Random(7), 0, 40000
+    for _ in range(n):
+        h = mg.XiDach(100, rng)
+        while h.can_hit and h.total < 17:
+            h.hit()
+        h.stand()
+        tot += h.paid
+    assert 0.92 < tot / n / 100 < 1.0
+
+
+@pytest.mark.parametrize("cmd,args", [("baucua", ("cua", "100")), ("duangua", ("3", "100")), ("noxhu", ("100",))])
+def test_new_instant_games_settle_coins(env, cmd, args):
+    ch, table, mini, pc = env
+    for _ in range(3):
+        before = table.stats.coins(1)
+        run(getattr(pc, cmd).callback(pc, Ctx(ch, User(1, "An")), *args))
+        assert table.stats.coins(1) - before >= -100
+        assert ch.sent[-1].kw["embed"].image.url.startswith("attachment://")
+    st = table.stats.get(1)
+    assert st["mg_played"] == 3 and st["coins"] - 1000 == st["mg_profit"]
+    assert 1 not in mini.playing
+
+
+@pytest.mark.parametrize("args,needle", [(("bc", "rong", "100"), "Dùng:"), (("dn", "9", "100"), "Dùng:"),
+                                         (("nohu",), "Dùng:")])
+def test_new_games_usage(env, args, needle):
+    ch, table, mini, pc = env
+    run(pc.mg_list.callback(pc, Ctx(ch, User(1, "An")), *args))
+    assert needle in ch.sent[-1].kw["content"] and table.stats.coins(1) == 1000
+
+
+class Msg:
+    def __init__(self):
+        self.edits = []
+
+    async def edit(self, **kw):
+        self.edits.append(kw)
+
+
+class It2(It):
+    def __init__(self, user):
+        super().__init__(user)
+        self.msg = Msg()
+
+    async def original_response(self):
+        return self.msg
+
+
+def test_xidach_view_hit_and_stand_pays(env, monkeypatch):
+    ch, table, mini, pc = env
+    u = User(1, "An")
+
+    async def flow():
+        assert table.stats.spend(1, 100)
+        g = mg.XiDach(100, random.Random(11))
+        g.player, g.dealer, g.over = [2, 3], [10, 8], False
+        v = mgmod.XiDachView(mini, u, g)
+        mini.playing.add(1)
+        it = It2(u)
+        await v.hit_btn.callback(it)
+        assert len(g.player) == 3 and not v.done or g.over
+        if not g.over:
+            await v.stand_btn.callback(It2(u))
+        assert v.done and g.over and 1 not in mini.playing
+        return g
+    g = run_get(flow())
+    assert table.stats.coins(1) == 900 + g.paid
+
+
+def test_xidach_command_start(env):
+    ch, table, mini, pc = env
+    run(pc.xidach.callback(pc, Ctx(ch, User(1, "An")), "100"))
+    assert table.stats.coins(1) <= 1000
+    last = ch.sent[-1].kw
+    assert "XÌ DÁCH" in last["embed"].title
+
+
+def test_rps_and_dragon_tiger_and_guess_rules():
+    rng = random.Random(3)
+    for _ in range(50):
+        d, m = mg.rps("keo", rng)
+        assert m == {"keo": 1.0, "bao": mg.RPS_WIN, "bua": 0.0}[d]
+    seen = set()
+    for s in range(400):
+        r, h, m = mg.dragon_tiger("rong", random.Random(s))
+        seen.add(m)
+        assert m == (mg.DT_TIE_REFUND if r == h else (mg.DT_WIN if r > h else 0))
+    assert seen == {0.0, mg.DT_WIN, mg.DT_TIE_REFUND}
+    r, h, m = mg.dragon_tiger("hoa", random.Random(0))
+    assert m == (mg.DT_TIE if r == h else 0)
+
+
+@pytest.mark.parametrize("cmd,args", [("keo", ("bua", "100")), ("ronghoa", ("rong", "100")), ("doanso", ("7", "100"))])
+def test_newest_games_settle_coins(env, cmd, args):
+    ch, table, mini, pc = env
+    for _ in range(3):
+        before = table.stats.coins(1)
+        run(getattr(pc, cmd).callback(pc, Ctx(ch, User(1, "An")), *args))
+        assert table.stats.coins(1) - before >= -100
+        assert ch.sent[-1].kw["embed"].image.url.startswith("attachment://")
+    st = table.stats.get(1)
+    assert st["mg_played"] == 3 and st["coins"] - 1000 == st["mg_profit"]
+
+
+@pytest.mark.parametrize("args", [("keo", "dao", "100"), ("rh", "xanh", "100"), ("so", "11", "100"), ("so", "7")])
+def test_newest_games_usage(env, args):
+    ch, table, mini, pc = env
+    run(pc.mg_list.callback(pc, Ctx(ch, User(1, "An")), *args))
+    assert "Dùng:" in ch.sent[-1].kw["content"] and table.stats.coins(1) == 1000

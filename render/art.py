@@ -646,12 +646,14 @@ def subcaption(frame: Image.Image, text: str, y: int, size: int = 15, color=ASH)
     text_center(d, (frame.width // 2, y), text, body_font(size), color)
 
 
-def encode_gif(frames: list[Image.Image], durations: list[int] | int, *, loop: bool) -> bytes:
-    """Nén GIF bằng bảng màu chung để giữ dung lượng nhỏ."""
+def encode_gif(frames: list[Image.Image], durations: list[int] | int, *, loop: bool,
+               palette_from: list[Image.Image] | None = None) -> bytes:
+    """Nén GIF bằng bảng màu chung để giữ dung lượng nhỏ. palette_from: khung nhất định phải có màu trong bảng."""
     rgb = [f.convert("RGB") for f in frames]
     # bảng màu chung từ vài khung tiêu biểu
-    sample = Image.new("RGB", (rgb[0].width, rgb[0].height * min(4, len(rgb))))
     picks = [rgb[int(i * (len(rgb) - 1) / max(1, min(4, len(rgb)) - 1))] for i in range(min(4, len(rgb)))]
+    picks += [f.convert("RGB") for f in (palette_from or [])]
+    sample = Image.new("RGB", (rgb[0].width, rgb[0].height * len(picks)))
     for i, p in enumerate(picks):
         sample.paste(p, (0, i * rgb[0].height))
     pal = sample.quantize(colors=255, method=Image.Quantize.MEDIANCUT)
@@ -1152,9 +1154,26 @@ def render_board(view: BoardView) -> bytes:
     bw, bh = 800, 450
     f = background(bw, bh, 3.0).copy()
     d = ImageDraw.Draw(f, "RGBA")
-    shadow_text(f, (bw // 2, 34), f"{'Ổ QUAY' if view.skin == 'sung' else 'BÀN RỦI'}  ·  VÒNG {view.round_no}", title_font(34), BONE, BLOOD)
+    from game.skins import SKINS  # import muộn tránh vòng lặp
+    title = "Ổ QUAY" if view.skin == "sung" else SKINS[view.skin].board_title if view.skin in SKINS else "BÀN RỦI"
+    shadow_text(f, (bw // 2, 34), f"{title}  ·  VÒNG {view.round_no}", title_font(34), BONE, BLOOD)
+    from .theme_art import THEMES
+    themed = view.skin in THEMES
 
     n = view.deck_left
+    if themed:
+        from .theme_art import board_objects
+        objs, last_img, label = board_objects(view.skin, n, view.last_card)
+        if objs:
+            total_w = len(objs) * 50
+            for i, o in enumerate(objs):
+                f.alpha_composite(o, (int(bw / 2 - total_w / 2 + i * 50), 128))
+        else:
+            text_center(d, (bw / 2, 150), label, title_font(26), ASH)
+        text_center(d, (bw / 2, 210), label if objs else "", body_font(16), (210, 160, 150))
+        if last_img is not None:
+            f.alpha_composite(last_img, (bw // 2 + 184, 124))
+            text_center(d, (bw / 2 + 210, 190), "vừa mở", body_font(12, False), ASH)
     if view.skin == "sung":
         from .gun_art import cylinder  # import muộn: gun_art phụ thuộc art
         k = max(view.chambers, 1)
@@ -1168,7 +1187,7 @@ def render_board(view: BoardView) -> bytes:
             text_center(d, (bw / 2 + 210, 186), "phát vừa rồi", body_font(12, False), ASH)
     # xấp bài úp ở giữa
     back = card("back", 54)
-    if view.skin == "sung":
+    if view.skin == "sung" or themed:
         pass
     elif n:
         total_w = min(n, 8) * 22 + 54
@@ -1177,9 +1196,9 @@ def render_board(view: BoardView) -> bytes:
             place_card(f, back, x0 + i * 22, 150, rot=(i - n / 2) * 1.5, shadow=True)
     else:
         text_center(d, (bw / 2, 150), "HẾT BÀI", title_font(26), ASH)
-    if view.skin != "sung":
+    if view.skin == "bai":
         text_center(d, (bw / 2, 210), f"{n} lá úp", body_font(16), (210, 160, 150))
-    if view.last_card and view.skin != "sung":
+    if view.last_card and view.skin == "bai":
         lc = card(view.last_card, 44)
         place_card(f, lc, bw / 2 + 210, 150, rot=12)
         text_center(d, (bw / 2 + 210, 200), "lá vừa lật", body_font(12, False), ASH)
@@ -1261,6 +1280,11 @@ def png_bytes(img: Image.Image) -> bytes:
 def _register_gun_emojis() -> None:
     from .gun_art import GUN_EMOJIS
     EMOJI_BUILDERS.update(GUN_EMOJIS)
+    try:
+        from .theme_art import THEME_EMOJIS
+    except ImportError:  # theme_art đang được import trước art: nó tự đăng ký ở cuối file
+        return
+    EMOJI_BUILDERS.update(THEME_EMOJIS)
 
 
 _register_gun_emojis()
