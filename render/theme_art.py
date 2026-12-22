@@ -25,13 +25,68 @@ DEMON = (255, 40, 60)
 PURPLE = (150, 60, 220)
 GOLD = (255, 214, 120)
 
-THEMES = ("ly", "bom", "hop")
+THEMES = ("ly", "bom", "hop", "bong", "banh")
+BALLOON = (170, 60, 200)
+COOKIE = (226, 170, 80)
 TEXT = {
     # chủ đề: (tiêu đề bàn, chữ khi trúng, chữ khi trượt, phụ đề trượt, chữ hồi hộp, nhãn vòng)
     "ly": ("KHAY LY ĐỘC", "LY ĐỘC!", "LY LÀNH", "...chỉ là nước lã", "UỐNG ĐI...", ("LY ĐỘC", "LY LÀNH", "LY")),
     "bom": ("GỠ BOM", "BÙM!", "DÂY CÂM", "...tách. Không có gì.", "TÍCH... TẮC...", ("DÂY NỔ", "DÂY CÂM", "DÂY")),
     "hop": ("RƯƠNG QUỶ", "CÓ QUỶ!", "RƯƠNG RỖNG", "...chỉ có bụi", "CỌT KẸT...", ("RƯƠNG QUỶ", "RƯƠNG RỖNG", "RƯƠNG")),
+    "bong": ("CHÙM BÓNG", "BỤP!", "BÓNG XÌ", "...xì xì xì", "CĂNG... CĂNG...", ("BÓNG NỔ", "BÓNG XÌ", "BÓNG")),
+    "banh": ("BÁNH MAY RỦI", "BÁNH NGUYỀN!", "BÁNH MAY", "...tờ giấy trắng trơn", "RẮC... RẮC...",
+             ("BÁNH NGUYỀN", "BÁNH MAY", "BÁNH")),
 }
+
+
+def balloon(s: int, scale: float = 1.0, col=BALLOON, pin: float = -1.0, wobble: float = 0.0) -> Image.Image:
+    """Quả bóng bay; scale < 1 khi đang xì hơi. pin: -1 ẩn kim, 0..1 kim tiến lại gần."""
+    ss = 3
+    S = s * ss
+    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    cx = S * 0.5 + S * 0.04 * math.sin(wobble * 9)
+    rw, rh = S * 0.3 * scale, S * 0.36 * scale
+    cy = S * 0.42 + (1 - scale) * S * 0.25
+    d.line((cx, cy + rh, cx + S * 0.04, S * 0.75, cx - S * 0.03, S * 0.98), fill=(220, 220, 220), width=ss * 2)
+    if scale > 0.05:
+        d.ellipse((cx - rw, cy - rh, cx + rw, cy + rh), fill=col)
+        d.polygon([(cx - S * 0.04, cy + rh + S * 0.03), (cx + S * 0.04, cy + rh + S * 0.03), (cx, cy + rh - S * 0.01)],
+                  fill=col)
+        d.ellipse((cx - rw * 0.6, cy - rh * 0.7, cx - rw * 0.2, cy - rh * 0.25), fill=(255, 255, 255, 150))
+    if pin >= 0:
+        px = S * 0.98 - S * 0.25 * ease_in_out(clamp(pin))
+        d.line((px, S * 0.42, px + S * 0.3, S * 0.3), fill=(200, 205, 215), width=ss * 3)
+        d.ellipse((px + S * 0.27, S * 0.27, px + S * 0.35, S * 0.35), fill=(230, 50, 50))
+    return im.resize((s, s), Image.LANCZOS)
+
+
+def cookie(s: int, crack: float = 0.0, paper=None) -> Image.Image:
+    """Bánh may rủi hình bán nguyệt; crack 0..1 tách đôi, paper: màu tờ giấy chui ra."""
+    ss = 3
+    S = s * ss
+    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    gap = S * 0.16 * ease_out(clamp(crack))
+    if paper is not None and crack > 0:
+        w = S * 0.5 * clamp(crack * 1.4)
+        d.rectangle((S * 0.5 - w / 2, S * 0.48, S * 0.5 + w / 2, S * 0.6), fill=paper, outline=(120, 100, 80), width=ss)
+        if paper == (230, 40, 40) and crack > 0.6:
+            d.line((S * 0.46, S * 0.5, S * 0.54, S * 0.58), fill=BONE, width=ss * 2)
+            d.line((S * 0.54, S * 0.5, S * 0.46, S * 0.58), fill=BONE, width=ss * 2)
+    for side in (-1, 1):
+        ox = side * gap
+        rot = side * 18 * clamp(crack)
+        half = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+        hd = ImageDraw.Draw(half)
+        box = (S * 0.14, S * 0.24, S * 0.86, S * 0.84)
+        a0, a1 = (90, 270) if side < 0 else (270, 450)
+        hd.pieslice(box, a0, a1, fill=COOKIE, outline=(160, 110, 40), width=ss * 3)
+        hd.arc((S * 0.24, S * 0.4, S * 0.76, S * 0.9), 200 if side < 0 else 270, 270 if side < 0 else 340,
+               fill=(170, 120, 50), width=ss * 4)
+        half = half.rotate(rot, resample=Image.BICUBIC, center=(S * 0.5, S * 0.54))
+        im.alpha_composite(half, (int(ox), 0))
+    return im.resize((s, s), Image.LANCZOS)
 
 
 # ------------------------------------------------------------------ đồ vật
@@ -152,6 +207,21 @@ def token(theme: str, state: str, s: int) -> Image.Image:
         if state == "black":
             d.line((s * 0.44, s * 0.38, s * 0.56, s * 0.5), fill=(28, 26, 30), width=max(3, s // 9))
         return im
+    if theme == "bong":
+        if state == "red":  # bóng nổ: mảnh vụn hình sao
+            im = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+            d = ImageDraw.Draw(im)
+            pts = []
+            for k in range(16):
+                r = s * (0.42 if k % 2 == 0 else 0.18)
+                a = k / 16 * math.tau
+                pts.append((s / 2 + math.cos(a) * r, s * 0.46 + math.sin(a) * r))
+            d.polygon(pts, fill=(230, 50, 60))
+            return im
+        return balloon(s, 0.45 if state == "black" else 1.0, (150, 150, 160) if state == "black" else BALLOON)
+    if theme == "banh":
+        return cookie(s, 0.0 if state == "hidden" else 0.8, None if state == "hidden" else
+                      ((230, 40, 40) if state == "red" else (245, 240, 230)))
     lid, inside, eyes = {"red": (0.8, PURPLE, 1.0), "black": (0.8, (120, 110, 100), 0.0), "hidden": (0.0, None, 0.0)}[state]
     return chest(s, lid, inside, eyes)
 
@@ -238,9 +308,30 @@ def _object(theme: str, p: float, red: bool | None, after: float) -> Image.Image
         cut = -1.0 if p < 1 else clamp(after * 3)
         spark = 0.0 if not red or after <= 0 else min(1.0, after * 4)
         return bomb(size, cut, spark, WIRE_COLS[0], plier=clamp(p))
+    if theme == "bong":
+        if after <= 0:
+            return balloon(size, 1.0 + 0.04 * clamp(p), pin=clamp(p), wobble=p)
+        if red:
+            return balloon(size, 0.0, pin=1.0)
+        return balloon(size, 1.0 - 0.55 * ease_out(clamp(after * 1.5)), (150, 150, 160), pin=1.0, wobble=after * 3)
+    if theme == "banh":
+        if after <= 0:
+            return cookie(size, 0.05 * clamp(p))
+        return cookie(size, 0.05 + 0.95 * ease_out(clamp(after * 2)), (230, 40, 40) if red else (245, 240, 230))
     lid = 0.12 * clamp(p) if after <= 0 else 0.12 + 0.88 * ease_out(clamp(after * 2.5))
     inside = None if after <= 0 else (PURPLE if red else (130, 120, 110))
     return chest(size, lid, inside, eyes=clamp(after * 3) if red else 0)
+
+
+def _confetti(f: Image.Image, x: float, y: float, t: float, seed: int) -> None:
+    rng = random.Random(seed)
+    d = ImageDraw.Draw(f)
+    for _ in range(26):
+        a, sp = rng.uniform(0, math.tau), rng.uniform(60, 200)
+        px, py = x + math.cos(a) * sp * t, y + math.sin(a) * sp * t + 90 * t * t
+        col = rng.choice([(230, 50, 60), BALLOON, (255, 200, 80), (240, 240, 240)])
+        w = 5 * (1 - t * 0.6)
+        d.polygon([(px, py), (px + w, py + w * 0.4), (px + w * 0.6, py + w * 1.4)], fill=col)
 
 
 def gif_theme_suspense(theme: str, seconds: float = 2.4, fps: int = 15) -> bytes:
@@ -285,12 +376,21 @@ def gif_theme_reveal(theme: str, red: bool, *, tease: bool = False, inverted: bo
                     _burst(f, cx + 50, cy - 70, 60 + 260 * after, (255, 150, 40), 1 - after * 1.6)
                 _debris(f, cx, cy - 30, after, 5)
                 _smoke(f, cx, cy - 40, after, (90, 85, 80), 6, 1.0)
+            elif theme == "bong":
+                if after < 0.3:
+                    _burst(f, cx, cy - 20, 40 + 200 * after, (255, 200, 200), 1 - after * 3)
+                _confetti(f, cx, cy - 20, after, 12)
+            elif theme == "banh":
+                _burst(f, cx, cy, 20 + 90 * after, (220, 30, 40), 0.7 * (1 - after))
+                _smoke(f, cx, cy - 30, after, (90, 20, 30), 14, 0.8)
             else:
                 _burst(f, cx, cy - 30, 30 + 120 * after, PURPLE, 0.8 * (1 - after))
                 _smoke(f, cx, cy - 40, after, (80, 30, 110), 8, 0.9)
         elif after > 0:
             if theme == "ly":
                 _bubbles(f, cx, cy - 40, after, WATER, 9, 6)
+            elif theme == "bong":
+                _smoke(f, cx + 10, cy + 20, after, (200, 200, 210), 15, 0.25)
             else:
                 _smoke(f, cx, cy - 30, after, (150, 145, 140), 10, 0.35)
         if text:
@@ -420,4 +520,18 @@ THEME_EMOJIS = {
     "br_hop": _emoji(lambda s: chest(s)),
     "br_hop_quy": _emoji(lambda s: badge("hop", "red", s)),
     "br_hop_rong": _emoji(lambda s: badge("hop", "black", s)),
+    "br_bong": _emoji(lambda s: balloon(s)),
+    "br_bong_no": _emoji(lambda s: badge("bong", "red", s)),
+    "br_bong_xi": _emoji(lambda s: badge("bong", "black", s)),
+    "br_banh": _emoji(lambda s: cookie(s)),
+    "br_banh_nguyen": _emoji(lambda s: badge("banh", "red", s)),
+    "br_banh_may": _emoji(lambda s: badge("banh", "black", s)),
 }
+
+
+def _register() -> None:
+    from .art import EMOJI_BUILDERS
+    EMOJI_BUILDERS.update(THEME_EMOJIS)
+
+
+_register()

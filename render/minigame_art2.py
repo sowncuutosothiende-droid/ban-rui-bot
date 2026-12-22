@@ -9,8 +9,8 @@ from PIL import Image, ImageDraw, ImageFilter
 from game import minigames as mg
 
 from .art import (ASH, BLOOD, BONE, BRASS, EMBER, H, W, _emoji_small, background, body_font, caption, card,
-                  ease_in_out, ease_out, encode_gif, heartbeat, red_vignette, shake_offset, subcaption, text_center,
-                  title_font, with_alpha)
+                  ease_in_out, ease_out, encode_gif, heartbeat, place_card, red_vignette, shake_offset, subcaption,
+                  text_center, title_font, with_alpha)
 from .minigame_art import _bowl, _plate, _result_flash, rank_card
 
 GOLD = (240, 195, 70)
@@ -323,3 +323,134 @@ def gif_slot(reels: list[str], fps: int = 16) -> bytes:
 
 
 _ = (ASH, EMBER, ease_in_out, red_vignette, with_alpha, GREEN)
+
+
+# ------------------------------------------------------------------ Oẳn tù tì
+def rps_hand(key: str, s: int = 110) -> Image.Image:
+    ss = 3
+    S = s * ss
+    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    if key == "bua":    # hòn đá
+        d.polygon([(S * 0.18, S * 0.6), (S * 0.3, S * 0.3), (S * 0.6, S * 0.2), (S * 0.84, S * 0.4), (S * 0.86, S * 0.72),
+                   (S * 0.6, S * 0.86), (S * 0.3, S * 0.82)], fill=(130, 128, 132), outline=(70, 68, 72))
+        d.line((S * 0.4, S * 0.4, S * 0.55, S * 0.55), fill=(90, 88, 92), width=ss * 4)
+        d.ellipse((S * 0.32, S * 0.3, S * 0.46, S * 0.4), fill=(170, 168, 172))
+    elif key == "bao":  # tờ giấy
+        d.polygon([(S * 0.22, S * 0.14), (S * 0.68, S * 0.14), (S * 0.8, S * 0.28), (S * 0.8, S * 0.88), (S * 0.22, S * 0.88)],
+                  fill=(240, 234, 220), outline=(150, 140, 120))
+        d.polygon([(S * 0.68, S * 0.14), (S * 0.68, S * 0.28), (S * 0.8, S * 0.28)], fill=(200, 190, 170))
+        for k in range(5):
+            y = S * (0.36 + k * 0.1)
+            d.line((S * 0.3, y, S * 0.72, y), fill=(170, 160, 140), width=ss * 2)
+    else:               # cây kéo
+        for sgn in (-1, 1):
+            d.line((S * 0.5, S * 0.52, S * 0.5 + sgn * S * 0.3, S * 0.08), fill=(200, 205, 215), width=ss * 9)
+            d.ellipse((S * (0.5 + sgn * 0.2) - S * 0.13, S * 0.6, S * (0.5 + sgn * 0.2) + S * 0.13, S * 0.88),
+                      outline=(200, 40, 40), width=ss * 7)
+        d.ellipse((S * 0.46, S * 0.48, S * 0.54, S * 0.56), fill=(80, 80, 90))
+    return im.resize((s, s), Image.LANCZOS)
+
+
+def gif_rps(pick: str, dealer: str, mult: float, fps: int = 14) -> bytes:
+    frames, durs = [], []
+    rng = random.Random(len(pick) * 7 + len(dealer))
+    stone = rps_hand("bua", 100)
+    for word in ("OẲN", "TÙ", "TÌ!"):
+        for i in range(5):
+            f = background().copy()
+            bob = -18 * math.sin(i / 4 * math.pi)
+            f.alpha_composite(stone, (60, int(110 + bob)))
+            f.alpha_composite(stone, (W - 160, int(110 + bob)))
+            caption(f, word, 46, 40, BONE, BLOOD)
+            frames.append(f)
+            durs.append(70)
+    res = "THẮNG!" if mult > 1 else ("HOÀ" if mult == 1 else "THUA")
+    col = GOLD if mult > 1 else (BONE if mult == 1 else (230, 120, 110))
+    for i in range(10):
+        f = background().copy()
+        sc = ease_out(min(1, (i + 1) / 4))
+        a, b = rps_hand(pick, int(110 * sc) or 1), rps_hand(dealer, int(110 * sc) or 1)
+        f.alpha_composite(a, (int(110 - a.width / 2), int(150 - a.height / 2)))
+        f.alpha_composite(b, (int(W - 110 - b.width / 2), int(150 - b.height / 2)))
+        d = ImageDraw.Draw(f)
+        text_center(d, (110, 228), f"BẠN · {mg.RPS[pick][0].upper()}", body_font(15), BONE)
+        text_center(d, (W - 110, 228), f"NHÀ CÁI · {mg.RPS[dealer][0].upper()}", body_font(15), BONE)
+        caption(f, res if i > 2 else "RA CÁI NÀY!", 46, 40, col, BLOOD if mult < 1 and i > 2 else None)
+        if i == 3:
+            _result_flash(f, 0.8, GOLD if mult > 1 else BLOOD)
+        frames.append(f)
+        durs.append(90)
+    durs[-1] = 2000
+    _ = rng
+    return encode_gif(frames, durs, loop=False)
+
+
+# ------------------------------------------------------------------ Rồng Hổ
+def gif_dragon_tiger(rong: int, ho: int, side: str, mult: float, fps: int = 14) -> bytes:
+    frames, durs = [], []
+    lx, rx, cy = W * 0.28, W * 0.72, H * 0.56
+    back = card("back", 84)
+
+    def scene(show_r: float, show_h: float, done: bool = False) -> Image.Image:
+        f = background().copy()
+        d = ImageDraw.Draw(f)
+        text_center(d, (lx, 66), "RỒNG", title_font(26), (230, 80, 70))
+        text_center(d, (rx, 66), "HỔ", title_font(26), (240, 180, 70))
+        for x, n, t in ((lx, rong, show_r), (rx, ho, show_h)):
+            if t < 0.5:
+                place_card(f, back, x, cy, scale_x=max(0.05, 1 - t * 2))
+            else:
+                place_card(f, rank_card(n, 84), x, cy, scale_x=max(0.05, (t - 0.5) * 2))
+        caption(f, "VS", int(cy), 28, BONE, BLOOD)
+        if done:
+            win = "HOÀ" if rong == ho else ("RỒNG THẮNG" if rong > ho else "HỔ THẮNG")
+            caption(f, win, H - 22, 24, GOLD if mult > 1 else (230, 130, 120), None)
+        return f
+
+    for i in range(8):
+        frames.append(scene(0, 0))
+        durs.append(80)
+    for i in range(8):
+        frames.append(scene(ease_in_out(i / 7), 0))
+        durs.append(60)
+    for i in range(8):
+        frames.append(scene(1, 0))
+        durs.append(110)
+    for i in range(8):
+        frames.append(scene(1, ease_in_out(i / 7)))
+        durs.append(70)
+    f = scene(1, 1, True)
+    _result_flash(f, 0.7, GOLD if mult > 1 else BLOOD)
+    frames.append(f)
+    durs.append(250)
+    frames.append(scene(1, 1, True))
+    durs.append(2200)
+    _ = side
+    return encode_gif(frames, durs, loop=False)
+
+
+# ------------------------------------------------------------------ Đoán số
+def gif_guess(pick: int, result: int, fps: int = 16) -> bytes:
+    frames, durs = [], []
+    rng = random.Random(pick * 13 + result)
+    seq = [rng.randint(1, mg.GUESS_MAX) for _ in range(26)] + [result]
+    for i, n in enumerate(seq):
+        f = background().copy()
+        d = ImageDraw.Draw(f)
+        d.rounded_rectangle((W / 2 - 70, 70, W / 2 + 70, 200), 20, fill=(20, 10, 12), outline=BRASS, width=4)
+        last = i == len(seq) - 1
+        col = GOLD if last and n == pick else (BONE if not last else (230, 120, 110))
+        text_center(d, (W / 2, 136), str(n), title_font(84), col)
+        caption(f, "ĐOÁN SỐ", 34, 28, BONE, BLOOD)
+        subcaption(f, f"Bạn đoán: {pick}", 222, 16, (230, 190, 160))
+        if last:
+            caption(f, "TRÚNG!" if n == pick else "TRƯỢT", H - 18, 24, GOLD if n == pick else (230, 120, 110))
+            flash = f.copy()
+            _result_flash(flash, 0.7, GOLD if n == pick else BLOOD)
+            frames.append(flash)
+            durs.append(250)
+        frames.append(f)
+        durs.append(int(45 + 220 * (i / len(seq)) ** 3))
+    durs[-1] = 2000
+    return encode_gif(frames, durs, loop=False)

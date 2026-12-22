@@ -390,3 +390,37 @@ def test_xidach_command_start(env):
     assert table.stats.coins(1) <= 1000
     last = ch.sent[-1].kw
     assert "XÌ DÁCH" in last["embed"].title
+
+
+def test_rps_and_dragon_tiger_and_guess_rules():
+    rng = random.Random(3)
+    for _ in range(50):
+        d, m = mg.rps("keo", rng)
+        assert m == {"keo": 1.0, "bao": mg.RPS_WIN, "bua": 0.0}[d]
+    seen = set()
+    for s in range(400):
+        r, h, m = mg.dragon_tiger("rong", random.Random(s))
+        seen.add(m)
+        assert m == (mg.DT_TIE_REFUND if r == h else (mg.DT_WIN if r > h else 0))
+    assert seen == {0.0, mg.DT_WIN, mg.DT_TIE_REFUND}
+    r, h, m = mg.dragon_tiger("hoa", random.Random(0))
+    assert m == (mg.DT_TIE if r == h else 0)
+
+
+@pytest.mark.parametrize("cmd,args", [("keo", ("bua", "100")), ("ronghoa", ("rong", "100")), ("doanso", ("7", "100"))])
+def test_newest_games_settle_coins(env, cmd, args):
+    ch, table, mini, pc = env
+    for _ in range(3):
+        before = table.stats.coins(1)
+        run(getattr(pc, cmd).callback(pc, Ctx(ch, User(1, "An")), *args))
+        assert table.stats.coins(1) - before >= -100
+        assert ch.sent[-1].kw["embed"].image.url.startswith("attachment://")
+    st = table.stats.get(1)
+    assert st["mg_played"] == 3 and st["coins"] - 1000 == st["mg_profit"]
+
+
+@pytest.mark.parametrize("args", [("keo", "dao", "100"), ("rh", "xanh", "100"), ("so", "11", "100"), ("so", "7")])
+def test_newest_games_usage(env, args):
+    ch, table, mini, pc = env
+    run(pc.mg_list.callback(pc, Ctx(ch, User(1, "An")), *args))
+    assert "Dùng:" in ch.sent[-1].kw["content"] and table.stats.coins(1) == 1000

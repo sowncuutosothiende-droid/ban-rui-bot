@@ -61,6 +61,8 @@ WEAPON_ALIASES = {
     "bai": "bai", "bài": "bai", "card": "bai",
     "ly": "ly", "lydoc": "ly", "lyđộc": "ly", "ruou": "ly", "rượu": "ly", "doc": "ly", "độc": "ly",
     "bom": "bom", "gobom": "bom", "day": "bom", "dây": "bom", "bomb": "bom",
+    "bong": "bong", "bóng": "bong", "bongbay": "bong", "balloon": "bong",
+    "banh": "banh", "bánh": "banh", "mayrui": "banh", "cookie": "banh",
     "hop": "hop", "hộp": "hop", "ruong": "hop", "rương": "hop", "ruongquy": "hop", "quy": "hop", "quỷ": "hop",
 }
 ON_WORDS = {"on", "bat", "co", "yes", "true", "1", "amthanh", "sound"}
@@ -170,6 +172,10 @@ class PrefixInteraction:
         return msg
 
 
+RPS_ALIASES = {"keo": "keo", "kéo": "keo", "k": "keo", "scissors": "keo", "bua": "bua", "búa": "bua", "b": "bua",
+               "da": "bua", "đá": "bua", "rock": "bua", "bao": "bao", "giay": "bao", "giấy": "bao", "paper": "bao"}
+DT_ALIASES = {"rong": "rong", "rồng": "rong", "r": "rong", "dragon": "rong", "ho": "ho", "hổ": "ho", "h": "ho",
+              "tiger": "ho", "hoa": "hoa", "hoà": "hoa", "hòa": "hoa", "tie": "hoa"}
 BAUCUA_ALIASES = {"bau": "bau", "bầu": "bau", "cua": "cua", "tom": "tom", "tôm": "tom", "ca": "ca", "cá": "ca",
                   "ga": "ga", "gà": "ga", "nai": "nai", "huou": "nai", "hươu": "nai"}
 
@@ -244,7 +250,8 @@ class PrefixCog(commands.Cog, name="BànRủiPrefix"):
             f"`{p}br tao multi [máu]` — 2–4 người\n"
             f"`{p}br tao solo [máu] [de|thuong|acmong]` — đấu Nhà Cái\n"
             f"Thêm `sung` / `sung5` để chơi bằng 🔫 **ổ quay 6/5 viên** thay xấp bài, "
-            f"hoặc `ly` 🍷 **khay ly độc** · `bom` 💣 **gỡ bom** · `ruong` 📦 **rương quỷ**\n"
+            f"hoặc `ly` 🍷 **ly độc** · `bom` 💣 **gỡ bom** · `ruong` 📦 **rương quỷ** · `bong` 🎈 **bóng bay** · "
+            f"`banh` 🥠 **bánh may rủi**\n"
             f"`{p}br tao giai [máu]` — giải đấu 2–8 người\n"
             f"Thêm `on` để bot vào voice phát âm thanh · máu 2–6\n"
             f"`{p}br vao` · `{p}br roi` · `{p}br batdau` (chủ phòng)"))
@@ -271,6 +278,7 @@ class PrefixCog(commands.Cog, name="BànRủiPrefix"):
             f"`{p}br lat do 100` Đỏ/Đen · `{p}br tx tai 100` Tài Xỉu · `{p}br ct 100` Cao Thấp\n"
             f"`{p}br dm 100 3` Bãi Bài Đỏ · `{p}br quay 100` Vòng quay · `{p}br ruong 100` Rương\n"
             f"`{p}br bc cua 100` Bầu Cua · `{p}br xd 100` Xì Dách · `{p}br dn 3 100` Đua ngựa · `{p}br nohu 100` Nổ hũ\n"
+            f"`{p}br keo bua 100` Oẳn tù tì · `{p}br rh rong 100` Rồng Hổ · `{p}br so 7 100` Đoán số\n"
             f"`{p}br td @người 100` Thách đấu · `{p}br mg` xem tất cả\n"
             f"Cược trong ván: `{p}br tao pvp 4 200xu` — người thắng ăn cả hũ"))
         e.add_field(name="📊 Khác", inline=False, value=(
@@ -330,7 +338,7 @@ class PrefixCog(commands.Cog, name="BànRủiPrefix"):
             elif ol in OFF_WORDS:
                 sound = False
             else:
-                await ctx.reply(f"Không hiểu tuỳ chọn `{o}`. Dùng số máu (2–6), `on`/`off` cho âm thanh, `de`/`thuong`/`acmong` cho độ khó, `100xu` để cược, kiểu bàn `sung`/`sung5`/`ly`/`bom`/`ruong`.", mention_author=False)
+                await ctx.reply(f"Không hiểu tuỳ chọn `{o}`. Dùng số máu (2–6), `on`/`off` cho âm thanh, `de`/`thuong`/`acmong` cho độ khó, `100xu` để cược, kiểu bàn `sung`/`sung5`/`ly`/`bom`/`ruong`/`bong`/`banh`.", mention_author=False)
                 return
         cmd = self.table.br.get_command("create")
         if bet > MAX_BET:
@@ -525,7 +533,7 @@ class PrefixCog(commands.Cog, name="BànRủiPrefix"):
         return _choice(self.mini.mg.get_command(name), param, value)  # type: ignore[arg-type]
 
     MG_GAMES = ("doden", "taixiu", "quay", "ruong", "caothap", "domin", "thachdau", "baucua", "xidach", "duangua",
-                "noxhu")
+                "noxhu", "keo", "ronghoa", "doanso")
 
     @br.command(name="minigame", aliases=["mg", "minigames", "game"])
     async def mg_list(self, ctx: commands.Context, *args: str) -> None:
@@ -600,6 +608,31 @@ class PrefixCog(commands.Cog, name="BànRủiPrefix"):
             await ctx.reply(f"Dùng: `{self.prefix}br nohu <xu>`", mention_author=False)
             return
         await self._run_mini(ctx, "noxhu", xu)
+
+    @br.command(name="keo", aliases=["oantuti", "oẳntùtì", "ott", "rps", "keobuabao"])
+    async def keo(self, ctx: commands.Context, ra: str = "", xu: str = "") -> None:
+        key = RPS_ALIASES.get(ra.lower())
+        if not key or not xu:
+            await ctx.reply(f"Dùng: `{self.prefix}br keo <keo|bua|bao> <xu>` — ví dụ `{self.prefix}br keo bua 100`",
+                            mention_author=False)
+            return
+        await self._run_mini(ctx, "keo", self._mini_choice("keo", "ra", key), xu)
+
+    @br.command(name="ronghoa", aliases=["rh", "ronghổ", "rồnghổ", "dragon", "rongho"])
+    async def ronghoa(self, ctx: commands.Context, cua: str = "", xu: str = "") -> None:
+        key = DT_ALIASES.get(cua.lower())
+        if not key or not xu:
+            await ctx.reply(f"Dùng: `{self.prefix}br rh <rong|ho|hoa> <xu>` — ví dụ `{self.prefix}br rh rong 100`",
+                            mention_author=False)
+            return
+        await self._run_mini(ctx, "ronghoa", self._mini_choice("ronghoa", "cua", key), xu)
+
+    @br.command(name="doanso", aliases=["ds10", "so", "số", "guess", "doan"])
+    async def doanso(self, ctx: commands.Context, so: str = "", xu: str = "") -> None:
+        if not so.isdigit() or not 1 <= int(so) <= 10 or not xu:
+            await ctx.reply(f"Dùng: `{self.prefix}br so <1-10> <xu>` — ví dụ `{self.prefix}br so 7 100`", mention_author=False)
+            return
+        await self._run_mini(ctx, "doanso", int(so), xu)
 
     @br.command(name="quay", aliases=["spin", "vongquay"])
     async def quay(self, ctx: commands.Context, xu: str = "") -> None:

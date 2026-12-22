@@ -41,6 +41,10 @@ def gif_seconds(data: bytes) -> float:
     return total / 1000
 
 
+RPS_CHOICES = [app_commands.Choice(name=f"{e} {n}", value=k) for k, (n, e) in mg.RPS.items()]
+DT_CHOICES = [app_commands.Choice(name="🐉 Rồng (x2)", value="rong"), app_commands.Choice(name="🐯 Hổ (x2)", value="ho"),
+              app_commands.Choice(name="🤝 Hoà (x12.5)", value="hoa")]
+DT_NAMES = {"rong": "🐉 Rồng", "ho": "🐯 Hổ", "hoa": "🤝 Hoà"}
 BAUCUA_CHOICES = [app_commands.Choice(name=f"{e} {n}", value=k) for k, (n, e) in mg.BAUCUA.items()]
 
 
@@ -136,6 +140,7 @@ class MiniCog(commands.Cog, name="BànRủiMiniGame"):
             "thachdau": "thachdau @người <xu>",
             "baucua": "baucua <bau|cua|tom|ca|ga|nai> <xu>", "xidach": "xidach <xu>",
             "duangua": "duangua <1-5> <xu>", "noxhu": "noxhu <xu>",
+            "keo": "keo <keo|bua|bao> <xu>", "ronghoa": "ronghoa <rong|ho|hoa> <xu>", "doanso": "doanso <1-10> <xu>",
         }
         for k, (name, emo, desc) in mg.GAMES.items():
             e.add_field(name=f"{emo} {name}", value=f"{desc}\n`{p}{usage[k]}`", inline=False)
@@ -354,6 +359,70 @@ class MiniCog(commands.Cog, name="BànRủiMiniGame"):
             r = discord.Embed(color=GOLD if paid > bet else (DARK if paid else RED), description=(
                 f"**{shown}** → " + (f"**x{m:g}**" if m else "trượt") + f"\n{line}"))
             await self.animate(it, e, gif, "noxhu.gif", r)
+        finally:
+            self.playing.discard(it.user.id)
+
+
+    # ------------------------------------------------------------ Oẳn tù tì
+    @mg.command(name="keo", description="Oẳn tù tì với Nhà Cái: thắng x1.92, hoà trả lại")
+    @app_commands.describe(ra="Bạn ra gì", xu="Số xu cược")
+    @app_commands.choices(ra=RPS_CHOICES)
+    async def keo(self, it: discord.Interaction, ra: app_commands.Choice[str], xu: str) -> None:
+        bet = await self.take_bet(it, xu)
+        if bet is None:
+            return
+        try:
+            dealer, m = mg.rps(ra.value, self.rng)
+            paid = mg.payout(bet, m)
+            line = self.settle(it.user, bet, paid)
+            gif = await asyncio.to_thread(mart2.gif_rps, ra.value, dealer, m)
+            pn, pe = mg.RPS[ra.value]
+            dn, de = mg.RPS[dealer]
+            e = discord.Embed(color=DARK, description=f"✂️ {it.user.mention} đặt **{bet}** xu... Oẳn tù tì!")
+            res = "thắng" if m > 1 else ("hoà" if m == 1 else "thua")
+            r = discord.Embed(color=GOLD if m > 1 else (DARK if m == 1 else RED), description=(
+                f"Bạn {pe} **{pn}** · Nhà Cái {de} **{dn}** — bạn **{res}**.\n{line}"))
+            await self.animate(it, e, gif, "keo.gif", r)
+        finally:
+            self.playing.discard(it.user.id)
+
+    # ------------------------------------------------------------ Rồng Hổ
+    @mg.command(name="ronghoa", description="Rồng Hổ: bên nào lá cao hơn — x2, đặt Hoà x12.5")
+    @app_commands.describe(cua="Đặt cửa nào", xu="Số xu cược")
+    @app_commands.choices(cua=DT_CHOICES)
+    async def ronghoa(self, it: discord.Interaction, cua: app_commands.Choice[str], xu: str) -> None:
+        bet = await self.take_bet(it, xu)
+        if bet is None:
+            return
+        try:
+            r_, h_, m = mg.dragon_tiger(cua.value, self.rng)
+            paid = mg.payout(bet, m)
+            line = self.settle(it.user, bet, paid)
+            gif = await asyncio.to_thread(mart2.gif_dragon_tiger, r_, h_, cua.value, m)
+            e = discord.Embed(color=DARK, description=f"🐉 {it.user.mention} đặt **{bet}** xu vào **{DT_NAMES[cua.value]}**... lật bài!")
+            res = "Hoà" if r_ == h_ else ("Rồng thắng" if r_ > h_ else "Hổ thắng")
+            note = " (ra Hoà: trả lại nửa)" if r_ == h_ and cua.value != "hoa" else ""
+            r = discord.Embed(color=GOLD if paid > bet else RED, description=(
+                f"Rồng **{mg.RANKS[r_ - 1]}** · Hổ **{mg.RANKS[h_ - 1]}** — **{res}**{note}\n{line}"))
+            await self.animate(it, e, gif, "ronghoa.gif", r)
+        finally:
+            self.playing.discard(it.user.id)
+
+    # ------------------------------------------------------------ Đoán số
+    @mg.command(name="doanso", description="Đoán số 1–10 Nhà Cái quay ra: trúng x9.5")
+    @app_commands.describe(so="Số bạn đoán (1–10)", xu="Số xu cược")
+    async def doanso(self, it: discord.Interaction, so: app_commands.Range[int, 1, 10], xu: str) -> None:
+        bet = await self.take_bet(it, xu)
+        if bet is None:
+            return
+        try:
+            result = self.rng.randint(1, mg.GUESS_MAX)
+            paid = mg.payout(bet, mg.GUESS_MULT) if result == int(so) else 0
+            line = self.settle(it.user, bet, paid)
+            gif = await asyncio.to_thread(mart2.gif_guess, int(so), result)
+            e = discord.Embed(color=DARK, description=f"🔢 {it.user.mention} đặt **{bet}** xu vào số **{so}**... quay số!")
+            r = discord.Embed(color=GOLD if paid else RED, description=f"Số ra: **{result}**\n{line}")
+            await self.animate(it, e, gif, "doanso.gif", r)
         finally:
             self.playing.discard(it.user.id)
 

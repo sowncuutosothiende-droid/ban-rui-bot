@@ -171,5 +171,55 @@
  "hop_reveal_black_inverted.gif": {
   "total": 4646,
   "impact": 1916
+ },
+ "bong_suspense.gif": {},
+ "bong_reveal_red.gif": {
+  "total": 4030,
+  "impact": 1116
+ },
+ "bong_reveal_red_tease.gif": {
+  "total": 5674,
+  "impact": 2760
+ },
+ "bong_reveal_red_inverted.gif": {
+  "total": 4830,
+  "impact": 1916
+ },
+ "bong_reveal_black.gif": {
+  "total": 3846,
+  "impact": 1116
+ },
+ "bong_reveal_black_tease.gif": {
+  "total": 5490,
+  "impact": 2760
+ },
+ "bong_reveal_black_inverted.gif": {
+  "total": 4646,
+  "impact": 1916
+ },
+ "banh_suspense.gif": {},
+ "banh_reveal_red.gif": {
+  "total": 4030,
+  "impact": 1116
+ },
+ "banh_reveal_red_tease.gif": {
+  "total": 5674,
+  "impact": 2760
+ },
+ "banh_reveal_red_inverted.gif": {
+  "total": 4830,
+  "impact": 1916
+ },
+ "banh_reveal_black.gif": {
+  "total": 3846,
+  "impact": 1116
+ },
+ "banh_reveal_black_tease.gif": {
+  "total": 5490,
+  "impact": 2760
+ },
+ "banh_reveal_black_inverted.gif": {
+  "total": 4646,
+  "impact": 1916
  }
 }

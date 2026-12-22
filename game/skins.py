@@ -2,6 +2,7 @@
 - "bai": xấp bài úp, lá ĐỎ (lời nguyền) / lá ĐEN (trống).
 - "sung": khẩu ổ quay 5 hoặc 6 ngăn nạp ĐẠN THẬT (đạn nguyền) / Ổ TRỐNG.
 - "ly": khay ly — LY ĐỘC / LY LÀNH.  "bom": bó dây — DÂY NỔ / DÂY CÂM.  "hop": chồng rương — RƯƠNG QUỶ / RƯƠNG RỖNG.
+- "bong": chùm bóng — BÓNG NỔ / BÓNG XÌ.  "banh": đĩa bánh may rủi — BÁNH NGUYỀN / BÁNH MAY.
 Luật không đổi — chỉ đổi lời kể, nút bấm và hình ảnh."""
 from __future__ import annotations
 
@@ -251,6 +252,48 @@ HOP = Skin(
                         "Rương này dành cho con.", "Rương rỗng.", "Nhìn cái khoá kìa.", "chuyển rương cho"),
 )
 
-SKINS = {"bai": BAI, "sung": SUNG, "ly": LY, "bom": BOM, "hop": HOP}
-THEMED = ("ly", "bom", "hop")
+BONG = Skin(
+    key="bong", name="🎈 Chùm bóng bay", unit="bóng", red="BÓNG NỔ", black="BÓNG XÌ", red_emoji="br_bong_no",
+    black_emoji="br_bong_xi", deck_emoji="br_bong", btn_self="Tự chọc bóng", btn_other="Bắt đối thủ chọc",
+    ask_target="Bắt ai chọc quả bóng này?", busy="Cây kim đang tiến lại gần, chờ chút...",
+    footer="Tự chọc: BÓNG XÌ thì được đi tiếp • Bắt đối thủ chọc: BÓNG NỔ thì họ mất máu",
+    gif_prefix="bong_", board_title="CHÙM BÓNG", sfx=("bang", "black", "shuffle"),
+    lead_tpl="{back} **{actor}** cầm cây kim, kề vào quả bóng kế tiếp... và giơ nó về phía {toward}.",
+    timeout_tpl="⌛ Hết giờ! Cây kim tuột tay, đâm vào quả bóng trước mặt **chính mình**...",
+    round_tpl=("**VÒNG {n}** — Nhà Cái thổi **{reds}** {R} BÓNG NỔ và **{blacks}** {B} BÓNG XÌ rồi buộc thành một chùm.\n"
+               "*Nhớ kỹ đi. Quả nào cũng căng tròn như nhau.*"),
+    round_hidden_tpl=("**VÒNG {n}** — Nhà Cái thổi **{total}** quả bóng trong màn sương... không ai biết bao nhiêu BÓNG NỔ.\n"
+                      "*Chỉ còn trực giác. Hoặc Máy dò.*"),
+    hit_tpl="**BỤP! BÓNG NỔ!** {actor} chọc bóng về {who}", miss_tpl="**Xì xì... BÓNG XÌ.** {actor} chọc bóng về {who}",
+    reflect="quả bóng ngược lại!",
+    rules=_themed_rules("bóng", "quả bóng kế tiếp", "BÓNG NỔ", "BÓNG XÌ", "chọc bóng về", "chùm bóng", "Thổi lại",
+                        "hơ quả bóng kế tiếp gần ngọn nến... lớp cao su căng lên"),
+    decor=_themed_decor("🎈", "💥", "🫧", "chùm bóng", "Chùm bóng", "Tự chọc, hay bắt kẻ khác chọc?",
+                        "đang nhìn chùm bóng...", "Chọc đi. Cầu nguyện.", "Quả này... là của ta.",
+                        "Quả này dành cho con.", "Bóng xì.", "Nhìn quả bóng kìa.", "chuyển chùm bóng cho"),
+)
+
+BANH = Skin(
+    key="banh", name="🥠 Bánh may rủi", unit="bánh", red="BÁNH NGUYỀN", black="BÁNH MAY", red_emoji="br_banh_nguyen",
+    black_emoji="br_banh_may", deck_emoji="br_banh", btn_self="Tự bẻ bánh", btn_other="Mời đối thủ bẻ",
+    ask_target="Mời ai bẻ chiếc bánh này?", busy="Bánh đang được bẻ, chờ chút...",
+    footer="Tự bẻ: BÁNH MAY thì được đi tiếp • Mời đối thủ: BÁNH NGUYỀN thì họ mất máu",
+    gif_prefix="banh_", board_title="BÁNH MAY RỦI", sfx=("red", "black", "shuffle"),
+    lead_tpl="{back} **{actor}** nhặt chiếc bánh kế tiếp trong đĩa... và đưa cho {toward} bẻ.",
+    timeout_tpl="⌛ Hết giờ! Chiếc bánh tự nứt toác trong tay **chính mình**...",
+    round_tpl=("**VÒNG {n}** — Nhà Cái nướng **{reds}** {R} BÁNH NGUYỀN và **{blacks}** {B} BÁNH MAY rồi trộn đều trong đĩa.\n"
+               "*Nhớ kỹ đi. Bánh nào cũng vàng ươm như nhau.*"),
+    round_hidden_tpl=("**VÒNG {n}** — Nhà Cái nướng **{total}** chiếc bánh trong màn sương... không ai biết bao nhiêu BÁNH NGUYỀN.\n"
+                      "*Chỉ còn trực giác. Hoặc Máy dò.*"),
+    hit_tpl="**Rắc... BÁNH NGUYỀN!** {actor} đưa bánh cho {who}", miss_tpl="**Rắc... BÁNH MAY.** {actor} đưa bánh cho {who}",
+    reflect="lời nguyền ngược lại!",
+    rules=_themed_rules("bánh", "chiếc bánh kế tiếp", "BÁNH NGUYỀN", "BÁNH MAY", "đưa bánh về", "đĩa bánh", "Nướng lại",
+                        "soi chiếc bánh kế tiếp dưới ngọn nến... tờ giấy bên trong"),
+    decor=_themed_decor("🥠", "📜", "🍀", "đĩa bánh", "Đĩa bánh", "Tự bẻ, hay mời kẻ khác bẻ?",
+                        "đang nhìn đĩa bánh...", "Bẻ đi. Cầu nguyện.", "Chiếc này... là của ta.",
+                        "Chiếc này dành cho con.", "Bánh may.", "Nhìn đĩa bánh kìa.", "chuyển đĩa bánh cho"),
+)
+
+SKINS = {"bai": BAI, "sung": SUNG, "ly": LY, "bom": BOM, "hop": HOP, "bong": BONG, "banh": BANH}
+THEMED = ("ly", "bom", "hop", "bong", "banh")
 CHAMBER_OPTIONS = (5, 6)

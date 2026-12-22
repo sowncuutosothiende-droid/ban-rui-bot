@@ -26,6 +26,9 @@ GAMES = {
     "xidach": ("Xì Dách", "🃏", "Rút bài sát 21 hơn Nhà Cái — Xì Dách x2.5, Xì Bàn x3, Ngũ Linh x3"),
     "duangua": ("Đua Ngựa", "🐎", "Chọn 1 trong 5 con ngựa, về nhất ăn x4.75"),
     "noxhu": ("Máy Xèng Nổ Hũ", "🎰", "3 cuộn: 2 hình giống x1.5, 3 hình giống tới x100"),
+    "keo": ("Oẳn Tù Tì", "✂️", "Kéo / Búa / Bao với Nhà Cái — thắng x1.92, hoà trả lại"),
+    "ronghoa": ("Rồng Hổ", "🐉", "Mỗi bên 1 lá, Rồng hay Hổ cao hơn ăn x2 — đặt Hoà ăn x12.5"),
+    "doanso": ("Đoán Số", "🔢", "Đoán đúng số Nhà Cái quay ra (1–10) ăn x9.5"),
 }
 
 
@@ -430,6 +433,40 @@ def slot_ev() -> float:
     return ev
 
 
+# ------------------------------------------------------------------ Oẳn tù tì
+RPS = {"keo": ("Kéo", "✂️"), "bua": ("Búa", "✊"), "bao": ("Bao", "✋")}
+RPS_BEATS = {"keo": "bao", "bua": "keo", "bao": "bua"}
+RPS_WIN = 1.92
+
+
+def rps(pick: str, rng: random.Random) -> tuple[str, float]:
+    """Trả (Nhà Cái ra gì, hệ số)."""
+    dealer = rng.choice(list(RPS))
+    if dealer == pick:
+        return dealer, 1.0
+    return dealer, RPS_WIN if RPS_BEATS[pick] == dealer else 0.0
+
+
+# ------------------------------------------------------------------ Rồng Hổ
+DT_WIN = 2.0
+DT_TIE = 12.5
+DT_TIE_REFUND = 0.5   # đặt Rồng/Hổ mà ra Hoà: trả lại nửa
+
+
+def dragon_tiger(side: str, rng: random.Random) -> tuple[int, int, float]:
+    """side: 'rong' / 'ho' / 'hoa'. Trả (lá Rồng, lá Hổ, hệ số)."""
+    r, h = rng.randint(1, 13), rng.randint(1, 13)
+    if r == h:
+        return r, h, DT_TIE if side == "hoa" else DT_TIE_REFUND
+    winner = "rong" if r > h else "ho"
+    return r, h, DT_WIN if side == winner else 0.0
+
+
+# ------------------------------------------------------------------ Đoán số
+GUESS_MAX = 10
+GUESS_MULT = 9.5
+
+
 def expected_returns() -> dict[str, float]:
     """Kỳ vọng trả về của từng trò (dùng cho test và README)."""
     p_triple = 6 / 216
@@ -446,4 +483,8 @@ def expected_returns() -> dict[str, float]:
         "baucua": sum(m * p for m, p in zip((0, 2, 3, 10), (125 / 216, 75 / 216, 15 / 216, 1 / 216))),
         "duangua": HORSE_MULT / len(HORSES),
         "noxhu": slot_ev(),
+        "keo": (RPS_WIN + 1) / 3,
+        "ronghoa": (12 / 13) / 2 * DT_WIN + (1 / 13) * DT_TIE_REFUND,
+        "ronghoa_hoa": DT_TIE / 13,
+        "doanso": GUESS_MULT / GUESS_MAX,
     }

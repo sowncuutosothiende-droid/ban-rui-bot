@@ -1157,7 +1157,8 @@ def render_board(view: BoardView) -> bytes:
     from game.skins import SKINS  # import muộn tránh vòng lặp
     title = "Ổ QUAY" if view.skin == "sung" else SKINS[view.skin].board_title if view.skin in SKINS else "BÀN RỦI"
     shadow_text(f, (bw // 2, 34), f"{title}  ·  VÒNG {view.round_no}", title_font(34), BONE, BLOOD)
-    themed = view.skin in ("ly", "bom", "hop")
+    from .theme_art import THEMES
+    themed = view.skin in THEMES
 
     n = view.deck_left
     if themed:
@@ -1278,8 +1279,11 @@ def png_bytes(img: Image.Image) -> bytes:
 
 def _register_gun_emojis() -> None:
     from .gun_art import GUN_EMOJIS
-    from .theme_art import THEME_EMOJIS
     EMOJI_BUILDERS.update(GUN_EMOJIS)
+    try:
+        from .theme_art import THEME_EMOJIS
+    except ImportError:  # theme_art đang được import trước art: nó tự đăng ký ở cuối file
+        return
     EMOJI_BUILDERS.update(THEME_EMOJIS)
 
 

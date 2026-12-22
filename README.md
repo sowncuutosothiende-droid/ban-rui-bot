@@ -46,7 +46,7 @@ Luật, vật phẩm và Nhà Cái giống hệt bàn bài; chỉ đổi hình, 
 Chọn khi tạo phòng: `/br create ... ban:🔫 Ổ quay 6 viên` hoặc `tbr tao pvp sung` / `tbr tao solo sung5`.
 Đây là trò chơi giả tưởng: không có người, không có máu me, chỉ có ổ quay và lá bùa.
 
-### 🍷💣📦 Ba kiểu bàn mới
+### 🍷💣📦🎈🥠 Năm kiểu bàn mới
 Luật y hệt, chỉ đổi đồ vật, chữ, emoji và GIF:
 
 | Kiểu bàn | Trúng (mất ❤) | Trượt (đi tiếp) | Gõ khi tạo phòng |
@@ -54,6 +54,8 @@ Luật y hệt, chỉ đổi đồ vật, chữ, emoji và GIF:
 | 🍷 Khay ly độc | **LY ĐỘC** | **LY LÀNH** | `tbr tao solo ly` |
 | 💣 Gỡ bom | **DÂY NỔ** | **DÂY CÂM** | `tbr tao pvp bom` |
 | 📦 Rương quỷ | **RƯƠNG QUỶ** | **RƯƠNG RỖNG** | `tbr tao multi ruong` |
+| 🎈 Chùm bóng bay | **BÓNG NỔ** | **BÓNG XÌ** | `tbr tao solo bong` |
+| 🥠 Bánh may rủi | **BÁNH NGUYỀN** | **BÁNH MAY** | `tbr tao pvp banh` |
 
 Lệnh gạch chéo: `/br create ... ban:🍷 Khay ly độc`. Nút bấm đổi theo bàn: *Tự uống / Ép đối thủ uống*,
 *Tự cắt dây / Bắt đối thủ cắt*, *Tự mở rương / Đẩy rương cho đối thủ*.
@@ -148,6 +150,9 @@ Mỗi trò có GIF hồi hộp riêng, kết quả chỉ hiện khi GIF chạy x
 | 🃏 Xì Dách | `xd 100` | Rút / Dằn sát 21 hơn Nhà Cái: thắng x2, Xì Dách x2.5, Xì Bàn x3, Ngũ Linh x3 | ~97% |
 | 🐎 Đua Ngựa | `dn 3 100` | Chọn 1 trong 5 con ngựa, về nhất ăn x4.75 | 95% |
 | 🎰 Nổ Hũ | `nohu 100` | 3 cuộn: 2 hình giống x1.5, 3 hình giống x6 … x100 | 94% |
+| ✂️ Oẳn Tù Tì | `keo bua 100` | Kéo / Búa / Bao với Nhà Cái: thắng x1.92, hoà trả lại | 97% |
+| 🐉 Rồng Hổ | `rh rong 100` | Mỗi bên 1 lá, bên cao hơn x2 (ra Hoà trả nửa) · đặt Hoà x12.5 | 96% |
+| 🔢 Đoán Số | `so 7 100` | Đoán số 1–10 Nhà Cái quay ra: trúng x9.5 | 95% |
 
 ![mini game](docs/preview_minigames.png)
 
@@ -234,7 +239,7 @@ nên không lộ kết quả Kính soi cho cả kênh.
 
 | Lệnh | Bí danh `tbr` | Chức năng |
 |---|---|---|
-| `create <pvp\|multi\|solo\|giai> [máu] [on] [de\|thuong\|acmong] [sung\|sung5\|ly\|bom\|ruong] [200xu]` | `tao` | Tạo phòng (`on` = bật nhạc/âm thanh voice, độ khó cho solo, kiểu bàn) |
+| `create <pvp\|multi\|solo\|giai> [máu] [on] [de\|thuong\|acmong] [sung\|sung5\|ly\|bom\|ruong\|bong\|banh] [200xu]` | `tao` | Tạo phòng (`on` = bật nhạc/âm thanh voice, độ khó cho solo, kiểu bàn) |
 | `join` / `leave` | `vao` / `roi` | Vào / rời phòng |
 | `start` | `batdau` | Bắt đầu |
 | `inventory` | `do`, `inv`, `kho` | Kho đồ |
@@ -286,8 +291,8 @@ game/tournament.py  nhánh đấu loại trực tiếp (miễn đấu, rút lui)
 game/progress.py    xu, danh hiệu, cửa hàng
 game/quests.py      nhiệm vụ ngày / tuần / server
 game/skins.py       đổi lời kể giữa các kiểu bàn (bài, ổ quay, ly độc, gỡ bom, rương quỷ)
-render/theme_art.py vẽ ly / bom / rương, GIF chia vòng và mở
-render/minigame_art2.py  GIF Bầu Cua, Xì Dách, Đua Ngựa, Nổ Hũ
+render/theme_art.py vẽ ly / bom / rương / bóng bay / bánh may rủi, GIF chia vòng và mở
+render/minigame_art2.py  GIF Bầu Cua, Xì Dách, Đua Ngựa, Nổ Hũ, Oẳn Tù Tì, Rồng Hổ, Đoán Số
 render/gun_art.py   vẽ ổ quay, GIF lên cò / ĐÙNG! / CẠCH.
 render/cards_art.py ảnh bảng nhiệm vụ + thẻ hồ sơ
 bot/quests.py       lệnh /nv
