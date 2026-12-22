@@ -96,5 +96,80 @@
  },
  "item_dice_6.gif": {
   "total": 3114
+ },
+ "ly_suspense.gif": {},
+ "ly_reveal_red.gif": {
+  "total": 4030,
+  "impact": 1116
+ },
+ "ly_reveal_red_tease.gif": {
+  "total": 5674,
+  "impact": 2760
+ },
+ "ly_reveal_red_inverted.gif": {
+  "total": 4830,
+  "impact": 1916
+ },
+ "ly_reveal_black.gif": {
+  "total": 3846,
+  "impact": 1116
+ },
+ "ly_reveal_black_tease.gif": {
+  "total": 5490,
+  "impact": 2760
+ },
+ "ly_reveal_black_inverted.gif": {
+  "total": 4646,
+  "impact": 1916
+ },
+ "bom_suspense.gif": {},
+ "bom_reveal_red.gif": {
+  "total": 4030,
+  "impact": 1116
+ },
+ "bom_reveal_red_tease.gif": {
+  "total": 5674,
+  "impact": 2760
+ },
+ "bom_reveal_red_inverted.gif": {
+  "total": 4830,
+  "impact": 1916
+ },
+ "bom_reveal_black.gif": {
+  "total": 3846,
+  "impact": 1116
+ },
+ "bom_reveal_black_tease.gif": {
+  "total": 5490,
+  "impact": 2760
+ },
+ "bom_reveal_black_inverted.gif": {
+  "total": 4646,
+  "impact": 1916
+ },
+ "hop_suspense.gif": {},
+ "hop_reveal_red.gif": {
+  "total": 4030,
+  "impact": 1116
+ },
+ "hop_reveal_red_tease.gif": {
+  "total": 5674,
+  "impact": 2760
+ },
+ "hop_reveal_red_inverted.gif": {
+  "total": 4830,
+  "impact": 1916
+ },
+ "hop_reveal_black.gif": {
+  "total": 3846,
+  "impact": 1116
+ },
+ "hop_reveal_black_tease.gif": {
+  "total": 5490,
+  "impact": 2760
+ },
+ "hop_reveal_black_inverted.gif": {
+  "total": 4646,
+  "impact": 1916
  }
 }

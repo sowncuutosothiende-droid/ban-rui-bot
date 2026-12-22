@@ -22,6 +22,10 @@ GAMES = {
     "quay": ("Vòng Quay Vận Mệnh", "🎡", "Quay bánh xe 16 ô, cao nhất x5"),
     "ruong": ("Ba Cái Rương", "🧰", "Chọn 1 trong 3 rương: x2.4 / x0.5 / trống"),
     "thachdau": ("Thách Đấu Xúc Xắc", "⚔️", "Cược với người khác, ai tổng 2 xúc xắc cao hơn ăn cả"),
+    "baucua": ("Bầu Cua", "🦀", "Chọn 1 con, lắc 3 xúc xắc: ra 1 con ăn x2, 2 con x3, cả 3 con x10"),
+    "xidach": ("Xì Dách", "🃏", "Rút bài sát 21 hơn Nhà Cái — Xì Dách x2.5, Xì Bàn x3, Ngũ Linh x3"),
+    "duangua": ("Đua Ngựa", "🐎", "Chọn 1 trong 5 con ngựa, về nhất ăn x4.75"),
+    "noxhu": ("Máy Xèng Nổ Hũ", "🎰", "3 cuộn: 2 hình giống x1.5, 3 hình giống tới x100"),
 }
 
 
@@ -231,6 +235,201 @@ def pot_after_fee(pot: int) -> tuple[int, int]:
     return pot - fee, fee
 
 
+# ------------------------------------------------------------------ Bầu Cua
+BAUCUA = {"bau": ("Bầu", "🍐"), "cua": ("Cua", "🦀"), "tom": ("Tôm", "🦐"),
+          "ca": ("Cá", "🐟"), "ga": ("Gà", "🐓"), "nai": ("Nai", "🦌")}
+BAUCUA_KEYS = list(BAUCUA)
+BAUCUA_MULT = {0: 0, 1: 2, 2: 3, 3: 10}   # số con trùng -> nhận lại bao nhiêu lần tiền cược
+
+
+def baucua_roll(rng: random.Random) -> list[str]:
+    return [rng.choice(BAUCUA_KEYS) for _ in range(3)]
+
+
+def baucua_mult(pick: str, faces: list[str]) -> float:
+    return BAUCUA_MULT[faces.count(pick)]
+
+
+# ------------------------------------------------------------------ Xì Dách (21)
+XD_BLACKJACK = 2.5     # 2 lá = 21 (A + 10/J/Q/K)
+XD_DOUBLE_ACE = 3.0    # Xì Bàn: 2 lá A
+XD_FIVE = 3.0          # Ngũ Linh: 5 lá vẫn ≤ 21
+XD_WIN = 2.0
+XD_DEALER_STAND = 17
+
+
+def card_value(rank: int) -> int:
+    return 10 if rank >= 10 else rank
+
+
+def hand_total(cards: list[int]) -> int:
+    total = sum(card_value(c) for c in cards)
+    aces = cards.count(1)
+    while aces and total + 10 <= 21:   # A tính 11 nếu không quắc
+        total += 10
+        aces -= 1
+    return total
+
+
+def hand_kind(cards: list[int]) -> str:
+    """'xiban' / 'xidach' / 'ngulinh' / 'quac' / 'thuong'."""
+    if len(cards) == 2 and cards == [1, 1]:
+        return "xiban"
+    if len(cards) == 2 and hand_total(cards) == 21:
+        return "xidach"
+    t = hand_total(cards)
+    if t > 21:
+        return "quac"
+    if len(cards) >= 5:
+        return "ngulinh"
+    return "thuong"
+
+
+@dataclass
+class XiDach:
+    bet: int
+    rng: random.Random
+    shoe: list[int] = field(default_factory=list)
+    player: list[int] = field(default_factory=list)
+    dealer: list[int] = field(default_factory=list)
+    over: bool = False
+    result: str = ""     # lý do kết thúc
+    mult: float = 0.0
+
+    def __post_init__(self) -> None:
+        self.shoe = [r for r in range(1, 14) for _ in range(4)] * 2
+        self.rng.shuffle(self.shoe)
+        self.player = [self.draw(), self.draw()]
+        self.dealer = [self.draw(), self.draw()]
+        pk, dk = hand_kind(self.player), hand_kind(self.dealer)
+        if pk in ("xiban", "xidach") or dk in ("xiban", "xidach"):
+            self._settle()
+
+    def draw(self) -> int:
+        return self.shoe.pop()
+
+    @property
+    def total(self) -> int:
+        return hand_total(self.player)
+
+    @property
+    def can_hit(self) -> bool:
+        return not self.over and self.total < 21 and len(self.player) < 5
+
+    def hit(self) -> int:
+        if not self.can_hit:
+            raise ValueError("Không rút thêm được nữa.")
+        c = self.draw()
+        self.player.append(c)
+        if self.total > 21 or len(self.player) >= 5 or self.total == 21:
+            self.stand()
+        return c
+
+    def stand(self) -> None:
+        if self.over:
+            return
+        if hand_kind(self.player) not in ("quac", "ngulinh"):
+            while hand_total(self.dealer) < XD_DEALER_STAND and len(self.dealer) < 5:
+                self.dealer.append(self.draw())
+        self._settle()
+
+    def _settle(self) -> None:
+        self.over = True
+        pk, dk = hand_kind(self.player), hand_kind(self.dealer)
+        rank = {"xiban": 5, "xidach": 4, "ngulinh": 3}
+        if pk == "quac":
+            self.mult, self.result = 0, "Quắc (quá 21)"
+        elif pk in rank or dk in rank:
+            pr, dr = rank.get(pk, 0), rank.get(dk, 0)
+            if pr > dr:
+                self.mult = {"xiban": XD_DOUBLE_ACE, "xidach": XD_BLACKJACK, "ngulinh": XD_FIVE}[pk]
+                self.result = {"xiban": "XÌ BÀN!", "xidach": "XÌ DÁCH!", "ngulinh": "NGŨ LINH!"}[pk]
+            elif pr == dr:
+                self.mult, self.result = 1, "Hoà"
+            else:
+                self.mult = 0
+                self.result = {"xiban": "Nhà Cái Xì Bàn", "xidach": "Nhà Cái Xì Dách", "ngulinh": "Nhà Cái Ngũ Linh"}[dk]
+        else:
+            p, d = hand_total(self.player), hand_total(self.dealer)
+            if d > 21 or p > d:
+                self.mult, self.result = XD_WIN, "Nhà Cái quắc" if d > 21 else f"{p} hơn {d}"
+            elif p == d:
+                self.mult, self.result = 1, f"Hoà {p}"
+            else:
+                self.mult, self.result = 0, f"{p} thua {d}"
+
+    @property
+    def paid(self) -> int:
+        return payout(self.bet, self.mult) if self.over else 0
+
+
+# ------------------------------------------------------------------ Đua ngựa
+HORSES = [("Hắc Phong", (40, 40, 48)), ("Xích Thố", (170, 40, 30)), ("Bạch Long", (225, 220, 210)),
+          ("Kim Mã", (210, 170, 60)), ("Thanh Vân", (60, 110, 170))]
+HORSE_MULT = 4.75
+
+
+def race(rng: random.Random, steps: int = 40) -> tuple[int, list[list[float]]]:
+    """Trả (ngựa thắng, vị trí từng bước 0..1). Ai về nhất do bốc thăm trước, đường chạy dựng theo kết quả."""
+    n = len(HORSES)
+    winner = rng.randrange(n)
+    finish = [rng.uniform(0.80, 0.96) for _ in range(n)]
+    finish[winner] = 1.0
+    paths = []
+    for h in range(n):
+        speeds = [rng.uniform(0.6, 1.4) for _ in range(steps)]
+        if h == winner:  # ngựa thắng hay bứt tốc cuối
+            for k in range(steps * 2 // 3, steps):
+                speeds[k] *= 1.35
+        tot = sum(speeds)
+        pos, acc = [], 0.0
+        for sp in speeds:
+            acc += sp
+            pos.append(acc / tot * finish[h])
+        paths.append(pos)
+    return winner, paths
+
+
+# ------------------------------------------------------------------ Máy xèng
+SLOT = {  # mã: (tên, trọng số, x3 giống)
+    "dealer": ("Nhà Cái", 1, 100),
+    "crown": ("Vương miện", 3, 30),
+    "coin": ("Xu vàng", 5, 15),
+    "dice": ("Xúc xắc", 7, 10),
+    "candle": ("Nến", 9, 6),
+    "skull": ("Đầu lâu", 6, 0),
+}
+SLOT_PAIR = 1.5   # 2 hình giống nhau (không phải đầu lâu)
+
+
+def slot_spin(rng: random.Random) -> list[str]:
+    keys = list(SLOT)
+    w = [SLOT[k][1] for k in keys]
+    return [rng.choices(keys, w)[0] for _ in range(3)]
+
+
+def slot_mult(reels: list[str]) -> float:
+    a, b, c = reels
+    if a == b == c:
+        return SLOT[a][2]
+    for k in set(reels):
+        if reels.count(k) == 2 and k != "skull":
+            return SLOT_PAIR
+    return 0
+
+
+def slot_ev() -> float:
+    keys = list(SLOT)
+    tot = sum(SLOT[k][1] for k in keys)
+    ev = 0.0
+    for a in keys:
+        for b in keys:
+            for c in keys:
+                p = SLOT[a][1] * SLOT[b][1] * SLOT[c][1] / tot ** 3
+                ev += p * slot_mult([a, b, c])
+    return ev
+
+
 def expected_returns() -> dict[str, float]:
     """Kỳ vọng trả về của từng trò (dùng cho test và README)."""
     p_triple = 6 / 216
@@ -244,4 +443,7 @@ def expected_returns() -> dict[str, float]:
         "domin": MINES_EDGE,
         "quay": sum(WHEEL) / len(WHEEL),
         "ruong": sum(CHESTS) / len(CHESTS),
+        "baucua": sum(m * p for m, p in zip((0, 2, 3, 10), (125 / 216, 75 / 216, 15 / 216, 1 / 216))),
+        "duangua": HORSE_MULT / len(HORSES),
+        "noxhu": slot_ev(),
     }

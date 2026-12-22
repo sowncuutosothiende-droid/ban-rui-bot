@@ -1,6 +1,7 @@
-"""Hai kiểu bàn dùng chung một bộ luật:
+"""Các kiểu bàn dùng chung một bộ luật:
 - "bai": xấp bài úp, lá ĐỎ (lời nguyền) / lá ĐEN (trống).
 - "sung": khẩu ổ quay 5 hoặc 6 ngăn nạp ĐẠN THẬT (đạn nguyền) / Ổ TRỐNG.
+- "ly": khay ly — LY ĐỘC / LY LÀNH.  "bom": bó dây — DÂY NỔ / DÂY CÂM.  "hop": chồng rương — RƯƠNG QUỶ / RƯƠNG RỖNG.
 Luật không đổi — chỉ đổi lời kể, nút bấm và hình ảnh."""
 from __future__ import annotations
 
@@ -25,6 +26,17 @@ class Skin:
     footer: str
     rules: list[tuple[str, str]] = field(default_factory=list)
     decor: list[tuple[str, str]] = field(default_factory=list)  # thay nguyên văn, an toàn cho mọi lời kể
+    # kiểu bàn mới dùng mẫu câu thay cho nhánh if (bai/sung giữ nguyên lời cũ)
+    gif_prefix: str = ""          # "gun_", "ly_"... tên GIF hồi hộp/lật riêng
+    board_title: str = "BÀN RỦI"
+    sfx: tuple[str, str, str] = ("red", "black", "shuffle")   # trúng, trượt, chia vòng
+    lead_tpl: str = ""            # {back} {actor} {toward}
+    timeout_tpl: str = ""
+    round_tpl: str = ""           # {n} {reds} {blacks} {R} {B}
+    round_hidden_tpl: str = ""
+    hit_tpl: str = ""             # {actor} {who}
+    miss_tpl: str = ""
+    reflect: str = "lời nguyền ngược lại!"
 
     def dress(self, text: str) -> str:
         """Đổi biểu tượng / câu cố định của bàn bài sang kiểu bàn này (không đụng tên người)."""
@@ -43,6 +55,8 @@ class Skin:
         return text.replace(keep + "A", "Lá bài bí ẩn").replace(keep + "B", "lá bài bí ẩn")
 
     def lead(self, actor: str, toward: str, back: str, timeout: bool) -> str:
+        if self.lead_tpl:
+            return self.timeout_tpl if timeout else self.lead_tpl.format(back=back, actor=actor, toward=toward)
         if self.key == "sung":
             if timeout:
                 return f"⌛ Hết giờ! Bàn tay run rẩy tự chĩa nòng về **chính mình**..."
@@ -52,6 +66,10 @@ class Skin:
         return f"{back} **{actor}** rút lá trên cùng... và hướng nó về {toward}."
 
     def round_text(self, number: int, reds: int, blacks: int, hidden: bool, E) -> str:
+        if self.round_tpl:
+            tpl = self.round_hidden_tpl if hidden else self.round_tpl
+            return tpl.format(n=number, total=reds + blacks, reds=reds, blacks=blacks,
+                              R=E(self.red_emoji), B=E(self.black_emoji))
         if self.key == "sung":
             if hidden:
                 return (f"**VÒNG {number}** — Nhà Cái nạp **{reds + blacks}** ổ trong màn sương... không ai thấy bao nhiêu viên ĐẠN THẬT.\n"
@@ -65,6 +83,8 @@ class Skin:
                 f"**{blacks}** {E('br_black')} ĐEN rồi xáo lên.\n*Nhớ kỹ đi. Sau đây chỉ còn mặt lưng.*")
 
     def result(self, red: bool, actor: str, who: str) -> str:
+        if self.hit_tpl:
+            return (self.hit_tpl if red else self.miss_tpl).format(actor=actor, who=who)
         if self.key == "sung":
             return f"**ĐÙNG! ĐẠN THẬT!** {actor} bóp cò về {who}" if red else f"**Cạch... Ổ TRỐNG.** {actor} bóp cò về {who}"
         return f"**ĐỎ!** {actor} lật về {who}" if red else f"**ĐEN.** {actor} lật về {who}"
@@ -122,5 +142,115 @@ SUNG = Skin(
     ],
 )
 
-SKINS = {"bai": BAI, "sung": SUNG}
+def _themed_rules(unit: str, next_: str, red: str, black: str, verb: str, pile: str, reshuffle: str,
+                  candle: str) -> list[tuple[str, str]]:
+    """Bộ luật đổi lời kể dùng chung cho các kiểu bàn mới (dựa theo bàn súng)."""
+    return [
+        (r"hơ lá trên cùng vào ngọn nến\.\.\. nó cháy, lộ ra lá", candle + "... đó là"),
+        (r"Đốt lá trên cùng: lật ngửa cho cả bàn xem rồi bỏ đi\.", f"Soi {next_} dưới ngọn nến cho cả bàn xem rồi bỏ đi."),
+        (r"cúi xuống nhìn trộm lá bài kế tiếp", f"ghé mắt nhìn trộm {next_}"),
+        (r"Nhìn trộm lá bài kế tiếp", f"Nhìn trộm {next_}"),
+        (r"lật về", verb),
+        (r"Lá kế tiếp", next_[:1].upper() + next_[1:]),
+        (r"lá (bài )?kế tiếp", next_),
+        (r"lá trên cùng", next_),
+        (r"lá thứ", f"{unit} thứ"),
+        (r"[Ll]á ĐỎ", red),
+        (r"[Ll]á ĐEN", black),
+        (r"ĐỎ", red),
+        (r"ĐEN", black),
+        (r"\*\*(\d+)\*\* đỏ / \*\*(\d+)\*\* đen", rf"**\1** {red.lower()} / **\2** {black.lower()}"),
+        (r"(\d+) đỏ / (\d+) đen", rf"\1 {red.lower()} / \2 {black.lower()}"),
+        (r"khi lật", "khi mở"),
+        (r"Bài toàn", f"{pile[:1].upper() + pile[1:]} toàn"),
+        (r"số lá đỏ/đen", f"số {red.lower()}/{black.lower()}"),
+        (r"đỏ/đen", f"{red.lower()}/{black.lower()}"),
+        (r"ra ĐỎ", f"ra {red}"),
+        (r"xấp bài", pile),
+        (r"[Hh]ết bài", f"Hết {unit}"),
+        (r"lật bài", verb.replace(" về", "")),
+        (r"[Xx]áo lại", reshuffle),
+        (r"bị xáo trộn", "bị tráo lại"),
+        (r"\blá\b", unit),
+        (r"đổi màu", "đổi ruột"),
+    ]
+
+
+def _themed_decor(deck: str, red: str, black: str, pile: str, pile_up: str, verb_sentence: str,
+                  looking: str, pray: str, mine: str, yours: str, empty: str, look: str, give: str) -> list[tuple[str, str]]:
+    return [
+        ("🎴 ", deck + " "), ("⬛ ", black + " "), ("🟥 ", red + " "),
+        ("Lật cho mình, hay hướng về kẻ khác?", verb_sentence),
+        ("đang nhìn xấp bài...", looking),
+        ("Lật bài. Cầu nguyện.", pray), ("xấp bài", pile), ("Xấp bài", pile_up),
+        ("Lá này... là của ta.", mine), ("Lá này dành cho con.", yours),
+        ("Lá trống.", empty), ("Nhìn bài kìa.", look), ("chuyển bài cho", give),
+    ]
+
+
+LY = Skin(
+    key="ly", name="🍷 Ly độc", unit="ly", red="LY ĐỘC", black="LY LÀNH", red_emoji="br_ly_doc",
+    black_emoji="br_ly_lanh", deck_emoji="br_ly", btn_self="Tự uống", btn_other="Ép đối thủ uống",
+    ask_target="Đưa ly cho ai uống?", busy="Ly đang được rót, chờ chút...",
+    footer="Tự uống: LY LÀNH thì được đi tiếp • Ép đối thủ: LY ĐỘC thì họ mất máu",
+    gif_prefix="ly_", board_title="KHAY LY ĐỘC", sfx=("red", "black", "shuffle"),
+    lead_tpl="{back} **{actor}** nhấc ly kế tiếp trên khay... và đưa cho {toward}.",
+    timeout_tpl="⌛ Hết giờ! Bàn tay run rẩy tự đưa ly lên môi **chính mình**...",
+    round_tpl=("**VÒNG {n}** — Nhà Cái rót **{reds}** {R} LY ĐỘC và **{blacks}** {B} LY LÀNH rồi tráo khay.\n"
+               "*Nhớ kỹ đi. Ly nào cũng một màu rượu.*"),
+    round_hidden_tpl=("**VÒNG {n}** — Nhà Cái rót **{total}** ly trong màn sương... không ai thấy bao nhiêu LY ĐỘC.\n"
+                      "*Chỉ còn trực giác. Hoặc Máy dò.*"),
+    hit_tpl="**ỰC... LY ĐỘC!** {actor} đưa ly cho {who}", miss_tpl="**Chỉ là nước lã.** {actor} đưa ly cho {who}",
+    reflect="ly độc ngược lại!",
+    rules=_themed_rules("ly", "ly kế tiếp", "LY ĐỘC", "LY LÀNH", "đưa ly về", "khay ly", "Rót lại",
+                        "nhỏ một giọt sáp nến vào ly kế tiếp... nó sủi lên"),
+    decor=_themed_decor("🍷", "☠️", "💧", "khay ly", "Khay ly", "Tự uống, hay ép kẻ khác uống?",
+                        "đang nhìn khay ly...", "Uống đi. Cầu nguyện.", "Ly này... là của ta.",
+                        "Ly này dành cho con.", "Nước lã.", "Nhìn ly kìa.", "chuyển khay cho"),
+)
+
+BOM = Skin(
+    key="bom", name="💣 Gỡ bom", unit="dây", red="DÂY NỔ", black="DÂY CÂM", red_emoji="br_day_no",
+    black_emoji="br_day_cam", deck_emoji="br_bom", btn_self="Tự cắt dây", btn_other="Bắt đối thủ cắt",
+    ask_target="Bắt ai cắt sợi dây này?", busy="Kìm đang kẹp dây, chờ chút...",
+    footer="Tự cắt: DÂY CÂM thì được đi tiếp • Bắt đối thủ cắt: DÂY NỔ thì họ mất máu",
+    gif_prefix="bom_", board_title="GỠ BOM", sfx=("bang", "click", "spin"),
+    lead_tpl="{back} **{actor}** kẹp kìm vào sợi dây kế tiếp... và đẩy quả bom về {toward}.",
+    timeout_tpl="⌛ Hết giờ! Bàn tay run rẩy tự bóp kìm về **chính mình**...",
+    round_tpl=("**VÒNG {n}** — Nhà Cái nối **{reds}** {R} DÂY NỔ và **{blacks}** {B} DÂY CÂM rồi quấn rối hết lại.\n"
+               "*Nhớ kỹ đi. Dây nào cũng một màu.*"),
+    round_hidden_tpl=("**VÒNG {n}** — Nhà Cái nối **{total}** sợi dây trong bóng tối... không ai biết bao nhiêu DÂY NỔ.\n"
+                      "*Chỉ còn trực giác. Hoặc Máy dò.*"),
+    hit_tpl="**BÙM! DÂY NỔ!** {actor} đẩy bom về {who}", miss_tpl="**Tách... DÂY CÂM.** {actor} đẩy bom về {who}",
+    reflect="quả bom ngược lại!",
+    rules=_themed_rules("dây", "sợi dây kế tiếp", "DÂY NỔ", "DÂY CÂM", "đẩy bom về", "bó dây", "Quấn lại",
+                        "hơ sợi dây kế tiếp trên ngọn nến... lớp vỏ chảy ra"),
+    decor=_themed_decor("💣", "💥", "➖", "bó dây", "Bó dây", "Tự cắt, hay bắt kẻ khác cắt?",
+                        "đang nhìn quả bom...", "Cắt đi. Cầu nguyện.", "Sợi này... là của ta.",
+                        "Sợi này dành cho con.", "Dây câm.", "Nhìn đồng hồ kìa.", "chuyển bom cho"),
+)
+
+HOP = Skin(
+    key="hop", name="📦 Rương quỷ", unit="rương", red="RƯƠNG QUỶ", black="RƯƠNG RỖNG", red_emoji="br_hop_quy",
+    black_emoji="br_hop_rong", deck_emoji="br_hop", btn_self="Tự mở rương", btn_other="Đẩy rương cho đối thủ",
+    ask_target="Đẩy rương cho ai mở?", busy="Nắp rương đang kẽo kẹt, chờ chút...",
+    footer="Tự mở: RƯƠNG RỖNG thì được đi tiếp • Đẩy cho đối thủ: RƯƠNG QUỶ thì họ mất máu",
+    gif_prefix="hop_", board_title="RƯƠNG QUỶ", sfx=("red", "black", "shuffle"),
+    lead_tpl="{back} **{actor}** kéo rương kế tiếp ra... và đẩy nó về {toward}.",
+    timeout_tpl="⌛ Hết giờ! Nắp rương tự bật mở trước mặt **chính mình**...",
+    round_tpl=("**VÒNG {n}** — Nhà Cái nhốt quỷ vào **{reds}** {R} rương, để **{blacks}** {B} rương RỖNG rồi chất chồng lên.\n"
+               "*Nhớ kỹ đi. Rương nào cũng y hệt nhau.*"),
+    round_hidden_tpl=("**VÒNG {n}** — Nhà Cái chất **{total}** rương trong màn sương... không ai biết bao nhiêu RƯƠNG QUỶ.\n"
+                      "*Chỉ còn trực giác. Hoặc Máy dò.*"),
+    hit_tpl="**KÉÉÉT... RƯƠNG QUỶ!** {actor} đẩy rương về {who}", miss_tpl="**Rương rỗng.** {actor} đẩy rương về {who}",
+    reflect="con quỷ ngược lại!",
+    rules=_themed_rules("rương", "rương kế tiếp", "RƯƠNG QUỶ", "RƯƠNG RỖNG", "đẩy rương về", "chồng rương",
+                        "Chất lại", "soi nến vào khe rương kế tiếp... bên trong"),
+    decor=_themed_decor("📦", "👹", "📭", "chồng rương", "Chồng rương", "Tự mở, hay đẩy cho kẻ khác mở?",
+                        "đang nhìn chồng rương...", "Mở đi. Cầu nguyện.", "Rương này... là của ta.",
+                        "Rương này dành cho con.", "Rương rỗng.", "Nhìn cái khoá kìa.", "chuyển rương cho"),
+)
+
+SKINS = {"bai": BAI, "sung": SUNG, "ly": LY, "bom": BOM, "hop": HOP}
+THEMED = ("ly", "bom", "hop")
 CHAMBER_OPTIONS = (5, 6)

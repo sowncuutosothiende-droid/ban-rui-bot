@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import io
 import json
 import logging
@@ -16,7 +17,7 @@ from game import progress, quests
 from game.dealer import ALERT_NAMES, DEALER_ID, DIFFICULTY, LINES, DealerBrain, line
 from game.skins import CHAMBER_OPTIONS, SKINS
 from game.engine import ITEM_INFO, ROUND_EVENTS, Card, FlipResult, Game, GameError, Item, ItemResult, Player, RoundInfo
-from render import art, gun_art
+from render import art, gun_art, theme_art
 
 from .voice import VoiceFx
 
@@ -114,9 +115,10 @@ class GameSession:
 
     # ------------------------------------------------------------ helpers
     def gif(self, name: str) -> str:
-        """Tên GIF theo kiểu bàn (bàn súng dùng bản gun_*)."""
-        if self.skin.key == "sung" and (name == "suspense.gif" or name.startswith("reveal_")):
-            alt = "gun_" + name
+        """Tên GIF theo kiểu bàn (bàn súng dùng gun_*, ly độc dùng ly_*...)."""
+        pre = self.skin.gif_prefix or ("gun_" if self.skin.key == "sung" else "")
+        if pre and (name == "suspense.gif" or name.startswith("reveal_")):
+            alt = pre + name
             if (GIF_DIR / alt).exists():
                 return alt
         return name
@@ -274,7 +276,12 @@ class GameSession:
             name, what = ROUND_EVENTS[info.event]
             ev_text = name.split(" ", 1)[1] if " " in name else name
             self.quote = line("event", self.rng)
-        builder = gun_art.gif_gun_round if self.skin.key == "sung" else art.gif_round
+        if self.skin.key == "sung":
+            builder = gun_art.gif_gun_round
+        elif self.skin.key in theme_art.THEMES:
+            builder = functools.partial(theme_art.gif_theme_round, self.skin.key)
+        else:
+            builder = art.gif_round
         data = await asyncio.to_thread(lambda: builder(info.reds, info.blacks, info.number, 14, meta,
                                                        hidden=info.hidden, event=ev_text))
         dealt = []
@@ -288,7 +295,7 @@ class GameSession:
             desc = f"### {name}\n{self.skin.tr(what)}\n\n" + desc
         if dealt:
             desc += "\n\n🎒 **Vật phẩm được chia:**\n" + "\n".join(dealt)
-        self.sfx("spin" if self.skin.key == "sung" else "shuffle", 1.2)
+        self.sfx("spin" if self.skin.key == "sung" else self.skin.sfx[2], 1.2)
         await self.show(desc, discord.File(io.BytesIO(data), filename="round.gif"))
         await asyncio.sleep(meta.get("total", 4500) / 1000 + 0.6)
 
@@ -448,7 +455,8 @@ class GameSession:
         name = self.gif(name)
         meta = GIF_META.get(name, {"impact": 1400, "total": 5000})
         gun = self.skin.key == "sung"
-        self.sfx(("bang" if gun else "red") if res.card is Card.RED else ("click" if gun else "black"), meta["impact"] / 1000)
+        hit, miss = ("bang", "click") if gun else self.skin.sfx[:2]
+        self.sfx(hit if res.card is Card.RED else miss, meta["impact"] / 1000)
         await self.show(lead, gif_file(name, "reveal.gif"))
         await asyncio.sleep(meta["impact"] / 1000 + 1.9)
 
@@ -460,7 +468,7 @@ class GameSession:
             txt = f"{self.E(sk.red_emoji)} {sk.result(True, r.actor.name, who)}{inv}"
             if r.reflected:
                 txt += f"\n{self.E('br_mirror')} **Gương của {r.target.name} dội " + \
-                    ("viên đạn ngược lại!**" if sk.key == "sung" else "lời nguyền ngược lại!**")
+                    ("viên đạn ngược lại!**" if sk.key == "sung" else f"{sk.reflect}**")
             if r.blocked:
                 victim = r.actor if r.reflected else r.target
                 txt += f"\n{self.E('br_amulet')} Bùa hộ mệnh của **{victim.name}** vỡ tan — không mất máu."

@@ -39,12 +39,15 @@ MODES = {
 LOBBY_TIMEOUT = 600
 
 
-WEAPONS = {"bai": "🎴 Xấp bài", "sung6": "🔫 Ổ quay 6 viên", "sung5": "🔫 Ổ quay 5 viên"}
+WEAPONS = {"bai": "🎴 Xấp bài", "sung6": "🔫 Ổ quay 6 viên", "sung5": "🔫 Ổ quay 5 viên",
+           "ly": "🍷 Khay ly độc", "bom": "💣 Gỡ bom", "hop": "📦 Rương quỷ"}
 
 
 def weapon_kwargs(weapon: str) -> dict:
     if weapon.startswith("sung"):
         return {"skin": "sung", "chambers": int(weapon[4:] or 6)}
+    if weapon in ("ly", "bom", "hop"):
+        return {"skin": weapon}
     return {"skin": "bai"}
 
 
@@ -58,7 +61,7 @@ class Lobby:
     players: list[discord.abc.User] = field(default_factory=list)
     difficulty: str = "thuong"
     bet: int = 0              # mỗi người góp bao nhiêu xu vào hũ (0 = không cược)
-    weapon: str = "bai"       # "bai" | "sung6" | "sung5"
+    weapon: str = "bai"       # "bai" | "sung6" | "sung5" | "ly" | "bom" | "hop"
     message: discord.Message | None = None
     expire_task: asyncio.Task | None = None
 
@@ -393,7 +396,7 @@ class TableCog(commands.Cog):
                            am_thanh="Bot vào kênh voice của bạn để phát nhạc nền + hiệu ứng",
                            do_kho="Độ khó Nhà Cái (chỉ chế độ solo) — khó hơn thưởng nhiều xu hơn",
                            cuoc="Mỗi người góp bao nhiêu xu vào hũ — người thắng ăn hết (không dùng cho solo)",
-                           ban="Kiểu bàn: xấp bài, hay ổ quay 5/6 viên")
+                           ban="Kiểu bàn: xấp bài, ổ quay 5/6 viên, ly độc, gỡ bom, rương quỷ")
     @app_commands.choices(che_do=[app_commands.Choice(name=v[3], value=k) for k, v in MODES.items()],
                           do_kho=[app_commands.Choice(name=f"{v[0]} (xu x{v[2]:g})", value=k) for k, v in DIFFICULTY.items()],
                           ban=[app_commands.Choice(name=v, value=k) for k, v in WEAPONS.items()])
